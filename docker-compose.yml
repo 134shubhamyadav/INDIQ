@@ -1,0 +1,33 @@
+# Optional self-hosted local deployment stack with PostgreSQL 16 + pgvector
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: indiq-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: indiq
+      POSTGRES_USER: indiq_user
+      POSTGRES_PASSWORD: change_me_in_production
+    ports:
+      - "5432:5432"
+    volumes:
+      - indiq_pgdata:/var/lib/postgresql/data
+
+  indiq-app:
+    image: node:22-alpine
+    container_name: indiq-web
+    working_dir: /app
+    command: sh -c "npm ci && npm run build && npm run start"
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      APP_URL: http://localhost:3000
+    volumes:
+      - ./:/app
+    depends_on:
+      - postgres
+
+volumes:
+  indiq_pgdata:

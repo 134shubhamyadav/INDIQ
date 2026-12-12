@@ -1,0 +1,809 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL HELPERS ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == '134shubhamyadav@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    // ==================== ENTITY VALIDATION BLUEPRINTS ====================
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'displayName', 'role', 'organizationName',
+        'district', 'industrialArea', 'phone', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'role', 'organizationName',
+        'district', 'industrialArea', 'phone', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      isNonEmptyStr(data.email, 200) &&
+      isNonEmptyStr(data.displayName, 120) &&
+      data.role is string && data.role in ['buyer', 'supplier', 'admin'] &&
+      isNonEmptyStr(data.organizationName, 160) &&
+      isNonEmptyStr(data.district, 80) &&
+      isOptStr(data.industrialArea, 140) &&
+      isOptStr(data.phone, 40) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAdminDoc(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+      data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+      isValidId(data.uid) &&
+      isNonEmptyStr(data.email, 200) &&
+      isValidId(data.grantedBy) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll([
+        'ownerUid', 'supplierId', 'supplierName', 'supplierType', 'partId',
+        'partSku', 'partName', 'category', 'quantity', 'unitPriceInr', 'moq',
+        'leadTimeHours', 'status', 'isSurplus', 'isShared', 'surplusCondition',
+        'district', 'industrialAreaName', 'lastConfirmedAt', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerUid', 'supplierId', 'supplierName', 'supplierType', 'partId',
+        'partSku', 'partName', 'category', 'quantity', 'unitPriceInr', 'moq',
+        'leadTimeHours', 'status', 'isSurplus', 'isShared', 'surplusCondition',
+        'district', 'industrialAreaName', 'lastConfirmedAt', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerUid) &&
+      isValidId(data.supplierId) &&
+      isNonEmptyStr(data.supplierName, 160) &&
+      data.supplierType is string && data.supplierType in ['industrial_supplier', 'authorized_dealer', 'participating_factory'] &&
+      isValidId(data.partId) &&
+      isNonEmptyStr(data.partSku, 80) &&
+      isNonEmptyStr(data.partName, 200) &&
+      isNonEmptyStr(data.category, 60) &&
+      data.quantity is number && data.quantity >= 0 && data.quantity <= 1000000 &&
+      data.unitPriceInr is number && data.unitPriceInr >= 0 && data.unitPriceInr <= 100000000 &&
+      data.moq is number && data.moq >= 1 && data.moq <= 100000 &&
+      data.leadTimeHours is number && data.leadTimeHours >= 0 && data.leadTimeHours <= 8760 &&
+      data.status is string && data.status in ['in_stock', 'low_stock', 'out_of_stock', 'on_request', 'availability_unknown'] &&
+      data.isSurplus is bool &&
+      data.isShared is bool &&
+      isOptStr(data.surplusCondition, 40) &&
+      isNonEmptyStr(data.district, 80) &&
+      isNonEmptyStr(data.industrialAreaName, 140) &&
+      isNonEmptyStr(data.lastConfirmedAt, 60) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidRfq(data) {
+      return data.keys().hasAll([
+        'rfqNumber', 'buyerUid', 'buyerName', 'buyerOrg', 'partId', 'partSku',
+        'partName', 'category', 'quantity', 'urgency', 'targetDistrict',
+        'targetIndustrialArea', 'technicalNotes', 'status', 'isOpenMarketplace',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'rfqNumber', 'buyerUid', 'buyerName', 'buyerOrg', 'partId', 'partSku',
+        'partName', 'category', 'quantity', 'urgency', 'targetDistrict',
+        'targetIndustrialArea', 'technicalNotes', 'status', 'isOpenMarketplace',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isNonEmptyStr(data.rfqNumber, 40) &&
+      isValidId(data.buyerUid) &&
+      isNonEmptyStr(data.buyerName, 120) &&
+      isNonEmptyStr(data.buyerOrg, 160) &&
+      isValidId(data.partId) &&
+      isNonEmptyStr(data.partSku, 80) &&
+      isNonEmptyStr(data.partName, 200) &&
+      isNonEmptyStr(data.category, 60) &&
+      data.quantity is number && data.quantity >= 1 && data.quantity <= 100000 &&
+      data.urgency is string && data.urgency in ['standard', 'urgent_24h', 'breakdown_critical'] &&
+      isNonEmptyStr(data.targetDistrict, 80) &&
+      isNonEmptyStr(data.targetIndustrialArea, 140) &&
+      isOptStr(data.technicalNotes, 1200) &&
+      data.status is string && data.status in ['draft', 'submitted', 'viewed', 'quoted', 'accepted', 'rejected', 'fulfilled', 'cancelled'] &&
+      data.isOpenMarketplace is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidQuotation(data) {
+      return data.keys().hasAll([
+        'rfqId', 'rfqNumber', 'partName', 'buyerUid', 'supplierUid', 'supplierId',
+        'supplierName', 'unitPriceInr', 'quantity', 'totalPriceInr', 'leadTimeHours',
+        'availabilityStatus', 'validUntil', 'notes', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'rfqId', 'rfqNumber', 'partName', 'buyerUid', 'supplierUid', 'supplierId',
+        'supplierName', 'unitPriceInr', 'quantity', 'totalPriceInr', 'leadTimeHours',
+        'availabilityStatus', 'validUntil', 'notes', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.rfqId) &&
+      isNonEmptyStr(data.rfqNumber, 40) &&
+      isNonEmptyStr(data.partName, 200) &&
+      isValidId(data.buyerUid) &&
+      isValidId(data.supplierUid) &&
+      isValidId(data.supplierId) &&
+      isNonEmptyStr(data.supplierName, 160) &&
+      data.unitPriceInr is number && data.unitPriceInr >= 0 && data.unitPriceInr <= 100000000 &&
+      data.quantity is number && data.quantity >= 1 && data.quantity <= 100000 &&
+      data.totalPriceInr is number && data.totalPriceInr >= 0 && data.totalPriceInr <= 1000000000 &&
+      data.leadTimeHours is number && data.leadTimeHours >= 0 && data.leadTimeHours <= 8760 &&
+      data.availabilityStatus is string && data.availabilityStatus in ['in_stock', 'low_stock', 'out_of_stock', 'on_request', 'availability_unknown'] &&
+      isNonEmptyStr(data.validUntil, 40) &&
+      isOptStr(data.notes, 1000) &&
+      data.status is string && data.status in ['submitted', 'accepted', 'rejected'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+        'orderNumber', 'rfqId', 'quotationId', 'buyerUid', 'buyerOrg', 'supplierUid',
+        'supplierName', 'partId', 'partName', 'partSku', 'quantity', 'totalPriceInr',
+        'deliveryDistrict', 'status', 'expectedDeliveryDate', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orderNumber', 'rfqId', 'quotationId', 'buyerUid', 'buyerOrg', 'supplierUid',
+        'supplierName', 'partId', 'partName', 'partSku', 'quantity', 'totalPriceInr',
+        'deliveryDistrict', 'status', 'expectedDeliveryDate', 'createdAt', 'updatedAt'
+      ]) &&
+      isNonEmptyStr(data.orderNumber, 40) &&
+      isValidId(data.rfqId) &&
+      isValidId(data.quotationId) &&
+      isValidId(data.buyerUid) &&
+      isNonEmptyStr(data.buyerOrg, 160) &&
+      isValidId(data.supplierUid) &&
+      isNonEmptyStr(data.supplierName, 160) &&
+      isValidId(data.partId) &&
+      isNonEmptyStr(data.partName, 200) &&
+      isNonEmptyStr(data.partSku, 80) &&
+      data.quantity is number && data.quantity >= 1 && data.quantity <= 100000 &&
+      data.totalPriceInr is number && data.totalPriceInr >= 0 && data.totalPriceInr <= 1000000000 &&
+      isNonEmptyStr(data.deliveryDistrict, 80) &&
+      data.status is string && data.status in ['confirmed', 'dispatched', 'in_transit', 'delivered'] &&
+      isNonEmptyStr(data.expectedDeliveryDate, 40) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSavedPart(data) {
+      return data.keys().hasAll(['ownerUid', 'partId', 'partSku', 'partName', 'createdAt']) &&
+      data.keys().hasOnly(['ownerUid', 'partId', 'partSku', 'partName', 'createdAt']) &&
+      isValidId(data.ownerUid) &&
+      isValidId(data.partId) &&
+      isNonEmptyStr(data.partSku, 80) &&
+      isNonEmptyStr(data.partName, 200) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidSurplusRequest(data) {
+      return data.keys().hasAll([
+        'inventoryId', 'partId', 'partName', 'partSku', 'requesterUid', 'requesterOrg',
+        'requesterDistrict', 'holderSupplierId', 'holderFactoryName', 'holderUid',
+        'requestedQty', 'urgency', 'notes', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'inventoryId', 'partId', 'partName', 'partSku', 'requesterUid', 'requesterOrg',
+        'requesterDistrict', 'holderSupplierId', 'holderFactoryName', 'holderUid',
+        'requestedQty', 'urgency', 'notes', 'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.inventoryId) &&
+      isValidId(data.partId) &&
+      isNonEmptyStr(data.partName, 200) &&
+      isNonEmptyStr(data.partSku, 80) &&
+      isValidId(data.requesterUid) &&
+      isNonEmptyStr(data.requesterOrg, 160) &&
+      isNonEmptyStr(data.requesterDistrict, 80) &&
+      isValidId(data.holderSupplierId) &&
+      isNonEmptyStr(data.holderFactoryName, 160) &&
+      isValidId(data.holderUid) &&
+      data.requestedQty is number && data.requestedQty >= 1 && data.requestedQty <= 10000 &&
+      data.urgency is string && data.urgency in ['urgent_24h', 'breakdown_critical', 'planned'] &&
+      isOptStr(data.notes, 1000) &&
+      data.status is string && data.status in ['requested', 'availability_confirmed', 'transfer_arranged', 'declined'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidVerification(data) {
+      return data.keys().hasAll(['supplierId', 'verificationLevel', 'notes', 'reviewerEmail', 'isPublic', 'updatedAt']) &&
+      data.keys().hasOnly(['supplierId', 'verificationLevel', 'notes', 'reviewerEmail', 'isPublic', 'updatedAt']) &&
+      isValidId(data.supplierId) &&
+      data.verificationLevel is number && data.verificationLevel >= 1 && data.verificationLevel <= 5 &&
+      isOptStr(data.notes, 800) &&
+      isNonEmptyStr(data.reviewerEmail, 200) &&
+      data.isPublic is bool &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCustomPart(data) {
+      return data.keys().hasAll([
+        'createdByUid', 'name', 'sku', 'manufacturer', 'mpn', 'category',
+        'subType', 'description', 'dimensionsSummary', 'compatibilityNotes',
+        'referencePriceInr', 'moq', 'unit', 'isPublished', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'createdByUid', 'name', 'sku', 'manufacturer', 'mpn', 'category',
+        'subType', 'description', 'dimensionsSummary', 'compatibilityNotes',
+        'referencePriceInr', 'moq', 'unit', 'isPublished', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.createdByUid) &&
+      isNonEmptyStr(data.name, 200) &&
+      isNonEmptyStr(data.sku, 80) &&
+      isNonEmptyStr(data.manufacturer, 120) &&
+      isNonEmptyStr(data.mpn, 80) &&
+      isNonEmptyStr(data.category, 60) &&
+      isNonEmptyStr(data.subType, 100) &&
+      isNonEmptyStr(data.description, 1000) &&
+      isNonEmptyStr(data.dimensionsSummary, 200) &&
+      isOptStr(data.compatibilityNotes, 800) &&
+      data.referencePriceInr is number && data.referencePriceInr >= 0 && data.referencePriceInr <= 100000000 &&
+      data.moq is number && data.moq >= 1 && data.moq <= 100000 &&
+      isNonEmptyStr(data.unit, 24) &&
+      data.isPublished is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+      data.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'entityType', 'entityId', 'summary', 'createdAt']) &&
+      isValidId(data.actorUid) &&
+      isNonEmptyStr(data.actorEmail, 200) &&
+      isNonEmptyStr(data.action, 80) &&
+      isNonEmptyStr(data.entityType, 60) &&
+      isNonEmptyStr(data.entityId, 128) &&
+      isNonEmptyStr(data.summary, 500) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidDistrictProgress(data) {
+      return data.keys().hasAll([
+        'districtId', 'districtName', 'sequenceOrder', 'phase', 'status',
+        'companiesImported', 'duplicatesDetected', 'outOfDistrictRejected',
+        'checkpointVersion', 'nextDistrictId', 'updatedByEmail', 'isPublic', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'districtId', 'districtName', 'sequenceOrder', 'phase', 'status',
+        'companiesImported', 'duplicatesDetected', 'outOfDistrictRejected',
+        'checkpointVersion', 'nextDistrictId', 'updatedByEmail', 'isPublic', 'updatedAt'
+      ]) &&
+      isValidId(data.districtId) &&
+      isNonEmptyStr(data.districtName, 80) &&
+      data.sequenceOrder is number && data.sequenceOrder >= 1 && data.sequenceOrder <= 36 &&
+      data.phase is number && data.phase >= 1 && data.phase <= 3 &&
+      data.status is string && data.status in ['pending', 'in_progress', 'paused', 'completed', 'needs_reverification'] &&
+      data.companiesImported is number && data.companiesImported >= 0 && data.companiesImported <= 1000000 &&
+      data.duplicatesDetected is number && data.duplicatesDetected >= 0 && data.duplicatesDetected <= 100000 &&
+      data.outOfDistrictRejected is number && data.outOfDistrictRejected >= 0 && data.outOfDistrictRejected <= 100000 &&
+      isOptStr(data.checkpointVersion, 64) &&
+      isOptStr(data.nextDistrictId, 64) &&
+      isNonEmptyStr(data.updatedByEmail, 200) &&
+      data.isPublic is bool &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidIndustrialCompany(data) {
+      return data.keys().hasAll([
+        'companyId', 'districtId', 'district', 'companyName', 'city', 'fullAddress',
+        'pincode', 'website', 'enterpriseSize', 'businessCategory', 'manufacturingOrTrading',
+        'stockAvailability', 'verificationLevel', 'confidenceScore', 'sourceName',
+        'sourceUrl', 'evidenceNotes', 'isPublic', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'companyId', 'districtId', 'district', 'companyName', 'city', 'fullAddress',
+        'pincode', 'website', 'enterpriseSize', 'businessCategory', 'manufacturingOrTrading',
+        'stockAvailability', 'verificationLevel', 'confidenceScore', 'sourceName',
+        'sourceUrl', 'evidenceNotes', 'isPublic', 'updatedAt'
+      ]) &&
+      isValidId(data.companyId) &&
+      isValidId(data.districtId) &&
+      isNonEmptyStr(data.district, 80) &&
+      isNonEmptyStr(data.companyName, 200) &&
+      isNonEmptyStr(data.city, 100) &&
+      isNonEmptyStr(data.fullAddress, 500) &&
+      isOptStr(data.pincode, 12) &&
+      isOptStr(data.website, 300) &&
+      data.enterpriseSize is string && data.enterpriseSize in ['Micro', 'Small', 'Medium', 'Large', 'Unknown'] &&
+      isNonEmptyStr(data.businessCategory, 140) &&
+      isNonEmptyStr(data.manufacturingOrTrading, 80) &&
+      data.stockAvailability is string && data.stockAvailability in ['unconfirmed', 'confirmed_available', 'confirmed_limited', 'confirmed_unavailable'] &&
+      data.verificationLevel is number && data.verificationLevel >= 1 && data.verificationLevel <= 6 &&
+      data.confidenceScore is number && data.confidenceScore >= 0 && data.confidenceScore <= 100 &&
+      isNonEmptyStr(data.sourceName, 200) &&
+      isNonEmptyStr(data.sourceUrl, 400) &&
+      isOptStr(data.evidenceNotes, 1000) &&
+      data.isPublic is bool &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidDuplicateReview(data) {
+      return data.keys().hasAll([
+        'districtId', 'primaryCompanyId', 'candidateCompanyName', 'matchReason',
+        'similarityScore', 'status', 'reviewedByEmail', 'reviewNotes', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'districtId', 'primaryCompanyId', 'candidateCompanyName', 'matchReason',
+        'similarityScore', 'status', 'reviewedByEmail', 'reviewNotes', 'updatedAt'
+      ]) &&
+      isValidId(data.districtId) &&
+      isValidId(data.primaryCompanyId) &&
+      isNonEmptyStr(data.candidateCompanyName, 200) &&
+      isNonEmptyStr(data.matchReason, 600) &&
+      data.similarityScore is number && data.similarityScore >= 0 && data.similarityScore <= 100 &&
+      data.status is string && data.status in ['pending_review', 'kept_separate', 'marked_subsidiary', 'merged'] &&
+      isOptStr(data.reviewedByEmail, 200) &&
+      isOptStr(data.reviewNotes, 800) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidDistrictImportJob(data) {
+      return data.keys().hasAll([
+        'districtId', 'sourceLabel', 'triggeredByEmail', 'totalRows',
+        'insertedCount', 'updatedCount', 'duplicateFlaggedCount',
+        'rejectedCount', 'status', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'districtId', 'sourceLabel', 'triggeredByEmail', 'totalRows',
+        'insertedCount', 'updatedCount', 'duplicateFlaggedCount',
+        'rejectedCount', 'status', 'createdAt'
+      ]) &&
+      isValidId(data.districtId) &&
+      isNonEmptyStr(data.sourceLabel, 240) &&
+      isNonEmptyStr(data.triggeredByEmail, 200) &&
+      data.totalRows is number && data.totalRows >= 0 && data.totalRows <= 100000 &&
+      data.insertedCount is number && data.insertedCount >= 0 && data.insertedCount <= 100000 &&
+      data.updatedCount is number && data.updatedCount >= 0 && data.updatedCount <= 100000 &&
+      data.duplicateFlaggedCount is number && data.duplicateFlaggedCount >= 0 && data.duplicateFlaggedCount <= 100000 &&
+      data.rejectedCount is number && data.rejectedCount >= 0 && data.rejectedCount <= 100000 &&
+      data.status is string && data.status in ['completed', 'completed_with_warnings', 'failed'] &&
+      data.createdAt is timestamp;
+    }
+
+    // ==================== COLLECTION RULES ====================
+
+    // 1. User Profiles (Strict PII Isolation + No Self-Assigned Admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        request.auth.uid == userId &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role in ['buyer', 'supplier'] || isAdmin());
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().role in ['buyer', 'supplier'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'organizationName', 'district', 'industrialArea', 'phone', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 2. Trusted Admin Registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(adminId) && isValidAdminDoc(incoming()) &&
+        incoming().uid == adminId && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // 3. Supplier & Factory Surplus Inventory (Only explicitly shared items visible to other users)
+    match /inventoryItems/{itemId} {
+      allow get: if isSignedIn() && isValidId(itemId) && (
+        existing().isShared == true || existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.isShared == true || resource.data.ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(itemId) &&
+        isValidInventoryItem(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(itemId) &&
+        isValidInventoryItem(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'quantity', 'unitPriceInr', 'moq', 'leadTimeHours', 'status',
+              'isSurplus', 'isShared', 'surplusCondition', 'lastConfirmedAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerified() && isValidId(itemId) && (
+        existing().ownerUid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // 4. RFQs (Owner sees all own drafts/RFQs; signed-in suppliers see open marketplace RFQs)
+    match /rfqs/{rfqId} {
+      allow get: if isSignedIn() && isValidId(rfqId) && (
+        existing().buyerUid == request.auth.uid || existing().isOpenMarketplace == true || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid || resource.data.isOpenMarketplace == true || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(rfqId) &&
+        isValidRfq(incoming()) &&
+        incoming().buyerUid == request.auth.uid &&
+        incoming().status in ['draft', 'submitted'] &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(rfqId) &&
+        isValidRfq(incoming()) &&
+        incoming().buyerUid == existing().buyerUid &&
+        incoming().rfqNumber == existing().rfqNumber &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            !(existing().status in ['fulfilled', 'cancelled']) && (
+              (
+                existing().buyerUid == request.auth.uid &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'quantity', 'urgency', 'technicalNotes', 'status', 'isOpenMarketplace', 'updatedAt'
+                ])
+              ) ||
+              (
+                existing().isOpenMarketplace == true &&
+                incoming().status in ['viewed', 'quoted'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isVerified() && isValidId(rfqId) && (
+        (existing().buyerUid == request.auth.uid && existing().status == 'draft') || isAdmin()
+      );
+    }
+
+    // 5. Quotations (Strict Two-Party Confidentiality + Terminal Lock)
+    match /quotations/{quoteId} {
+      allow get: if isSignedIn() && isValidId(quoteId) && (
+        existing().buyerUid == request.auth.uid || existing().supplierUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid || resource.data.supplierUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(quoteId) &&
+        isValidQuotation(incoming()) &&
+        incoming().supplierUid == request.auth.uid &&
+        incoming().status == 'submitted' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(quoteId) &&
+        isValidQuotation(incoming()) &&
+        incoming().rfqId == existing().rfqId &&
+        incoming().buyerUid == existing().buyerUid &&
+        incoming().supplierUid == existing().supplierUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().status == 'submitted' && (
+              (
+                existing().buyerUid == request.auth.uid &&
+                incoming().status in ['accepted', 'rejected'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              ) ||
+              (
+                existing().supplierUid == request.auth.uid &&
+                incoming().status == 'submitted' &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'unitPriceInr', 'totalPriceInr', 'leadTimeHours', 'availabilityStatus', 'notes', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(quoteId);
+    }
+
+    // 6. Procurement Orders (Two-Party Access + Terminal Lock on Delivered)
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        existing().buyerUid == request.auth.uid || existing().supplierUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.buyerUid == request.auth.uid || resource.data.supplierUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().buyerUid == request.auth.uid &&
+        incoming().status == 'confirmed' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming()) &&
+        incoming().orderNumber == existing().orderNumber &&
+        incoming().buyerUid == existing().buyerUid &&
+        incoming().supplierUid == existing().supplierUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().status != 'delivered' && (
+              (
+                existing().supplierUid == request.auth.uid &&
+                incoming().status in ['dispatched', 'in_transit', 'delivered'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'expectedDeliveryDate', 'updatedAt'])
+              ) ||
+              (
+                existing().buyerUid == request.auth.uid &&
+                incoming().status == 'delivered' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // 7. Saved Spare Parts (User Private)
+    match /savedParts/{savedId} {
+      allow get: if isSignedIn() && isValidId(savedId) && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isVerified() &&
+        isValidId(savedId) &&
+        isValidSavedPart(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(savedId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // 8. Factory-to-Factory Surplus Requests (Two-Party Access)
+    match /surplusRequests/{reqId} {
+      allow get: if isSignedIn() && isValidId(reqId) && (
+        existing().requesterUid == request.auth.uid || existing().holderUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.requesterUid == request.auth.uid || resource.data.holderUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(reqId) &&
+        isValidSurplusRequest(incoming()) &&
+        incoming().requesterUid == request.auth.uid &&
+        incoming().status == 'requested' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(reqId) &&
+        isValidSurplusRequest(incoming()) &&
+        incoming().requesterUid == existing().requesterUid &&
+        incoming().holderUid == existing().holderUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            !(existing().status in ['transfer_arranged', 'declined']) && (
+              (
+                existing().holderUid == request.auth.uid &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+              ) ||
+              (
+                existing().requesterUid == request.auth.uid &&
+                incoming().status in ['requested', 'transfer_arranged'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(reqId);
+    }
+
+    // 9. Supplier Verifications (Admin-only writes — never auto-awarded)
+    match /supplierVerifications/{supplierId} {
+      allow get: if isSignedIn() && isValidId(supplierId) && (existing().isPublic == true || isAdmin());
+      allow list: if isSignedIn() && (resource.data.isPublic == true || isAdmin());
+      allow create: if isAdmin() &&
+        isValidId(supplierId) &&
+        isValidVerification(incoming()) &&
+        incoming().supplierId == supplierId &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(supplierId) &&
+        isValidVerification(incoming()) &&
+        incoming().supplierId == existing().supplierId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'verificationLevel', 'notes', 'reviewerEmail', 'isPublic', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(supplierId);
+    }
+
+    // 10. Custom Parts Catalog Additions
+    match /customParts/{partId} {
+      allow get: if isSignedIn() && isValidId(partId) && (
+        existing().isPublished == true || existing().createdByUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.isPublished == true || resource.data.createdByUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(partId) &&
+        isValidCustomPart(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(partId) &&
+        isValidCustomPart(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().createdByUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'dimensionsSummary', 'compatibilityNotes',
+              'referencePriceInr', 'moq', 'isPublished', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerified() && isValidId(partId) && (
+        existing().createdByUid == request.auth.uid || isAdmin()
+      );
+    }
+
+    // 11. Immutable Audit Trail (Append-Only)
+    match /auditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (existing().actorUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.actorUid == request.auth.uid || isAdmin());
+      allow create: if isVerified() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 12. Maharashtra 36-District Research Checkpoints (Admin-only writes; published status readable by signed-in users)
+    match /districtResearchProgress/{districtId} {
+      allow get: if isSignedIn() && isValidId(districtId) && (existing().isPublic == true || isAdmin());
+      allow list: if isSignedIn() && (resource.data.isPublic == true || isAdmin());
+      allow create: if isAdmin() &&
+        isValidId(districtId) &&
+        isValidDistrictProgress(incoming()) &&
+        incoming().districtId == districtId &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(districtId) &&
+        isValidDistrictProgress(incoming()) &&
+        incoming().districtId == existing().districtId &&
+        incoming().sequenceOrder == existing().sequenceOrder &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'companiesImported', 'duplicatesDetected', 'outOfDistrictRejected',
+          'checkpointVersion', 'nextDistrictId', 'updatedByEmail', 'isPublic', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(districtId);
+    }
+
+    // 13. Verified Real Maharashtra Industrial Companies (Admin-only writes; separated from DEMO listings)
+    match /industrialCompanies/{companyId} {
+      allow get: if isSignedIn() && isValidId(companyId) && (existing().isPublic == true || isAdmin());
+      allow list: if isSignedIn() && (resource.data.isPublic == true || isAdmin());
+      allow create: if isAdmin() &&
+        isValidId(companyId) &&
+        isValidIndustrialCompany(incoming()) &&
+        incoming().companyId == companyId &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(companyId) &&
+        isValidIndustrialCompany(incoming()) &&
+        incoming().companyId == existing().companyId &&
+        incoming().districtId == existing().districtId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'companyName', 'city', 'fullAddress', 'pincode', 'website', 'enterpriseSize',
+          'businessCategory', 'manufacturingOrTrading', 'stockAvailability',
+          'verificationLevel', 'confidenceScore', 'sourceName', 'sourceUrl',
+          'evidenceNotes', 'isPublic', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(companyId);
+    }
+
+    // 14. Duplicate & Subsidiary Review Queue (Strict Admin-only governance)
+    match /duplicateReviewQueue/{itemId} {
+      allow get: if isAdmin() && isValidId(itemId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(itemId) &&
+        isValidDuplicateReview(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(itemId) &&
+        isValidDuplicateReview(incoming()) &&
+        incoming().districtId == existing().districtId &&
+        incoming().primaryCompanyId == existing().primaryCompanyId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'reviewedByEmail', 'reviewNotes', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    // 15. District Research Import Jobs (Append-Only Admin Governance Trail)
+    match /districtImportJobs/{jobId} {
+      allow get: if isAdmin() && isValidId(jobId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(jobId) &&
+        isValidDistrictImportJob(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

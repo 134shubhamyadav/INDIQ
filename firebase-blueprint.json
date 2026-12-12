@@ -1,0 +1,373 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated INDIQ user profile with role and organization details (PII isolated to owner and admin).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["buyer", "supplier", "admin"] },
+        "organizationName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "district": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "industrialArea": { "type": "string", "maxLength": 140 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "organizationName", "district", "createdAt", "updatedAt"]
+    },
+    "AdminRegistry": {
+      "title": "AdminRegistry",
+      "description": "Trusted admin role assignment document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Supplier-submitted stock or factory-shared surplus spare part inventory record.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "supplierType": { "type": "string", "enum": ["industrial_supplier", "authorized_dealer", "participating_factory"] },
+        "partId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partSku": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "partName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "quantity": { "type": "number" },
+        "unitPriceInr": { "type": "number" },
+        "moq": { "type": "number" },
+        "leadTimeHours": { "type": "number" },
+        "status": { "type": "string", "enum": ["in_stock", "low_stock", "out_of_stock", "on_request", "availability_unknown"] },
+        "isSurplus": { "type": "boolean" },
+        "isShared": { "type": "boolean" },
+        "surplusCondition": { "type": "string", "maxLength": 40 },
+        "district": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "industrialAreaName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "lastConfirmedAt": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "supplierId", "supplierName", "supplierType", "partId", "partSku", "partName", "category", "quantity", "unitPriceInr", "moq", "leadTimeHours", "status", "isSurplus", "isShared", "district", "industrialAreaName", "lastConfirmedAt", "createdAt", "updatedAt"]
+    },
+    "Rfq": {
+      "title": "Rfq",
+      "description": "Buyer Request for Quotation with urgency and technical specifications.",
+      "type": "object",
+      "properties": {
+        "rfqNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "buyerOrg": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "partId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partSku": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "partName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "quantity": { "type": "number" },
+        "urgency": { "type": "string", "enum": ["standard", "urgent_24h", "breakdown_critical"] },
+        "targetDistrict": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetIndustrialArea": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "technicalNotes": { "type": "string", "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["draft", "submitted", "viewed", "quoted", "accepted", "rejected", "fulfilled", "cancelled"] },
+        "isOpenMarketplace": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rfqNumber", "buyerUid", "buyerName", "buyerOrg", "partId", "partSku", "partName", "category", "quantity", "urgency", "targetDistrict", "targetIndustrialArea", "technicalNotes", "status", "isOpenMarketplace", "createdAt", "updatedAt"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Supplier quotation submitted in response to an RFQ.",
+      "type": "object",
+      "properties": {
+        "rfqId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rfqNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "partName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "unitPriceInr": { "type": "number" },
+        "quantity": { "type": "number" },
+        "totalPriceInr": { "type": "number" },
+        "leadTimeHours": { "type": "number" },
+        "availabilityStatus": { "type": "string", "enum": ["in_stock", "low_stock", "out_of_stock", "on_request", "availability_unknown"] },
+        "validUntil": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["submitted", "accepted", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rfqId", "rfqNumber", "partName", "buyerUid", "supplierUid", "supplierId", "supplierName", "unitPriceInr", "quantity", "totalPriceInr", "leadTimeHours", "availabilityStatus", "validUntil", "notes", "status", "createdAt", "updatedAt"]
+    },
+    "ProcurementOrder": {
+      "title": "ProcurementOrder",
+      "description": "Tracked procurement order created upon accepting a supplier quotation.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "rfqId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quotationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerOrg": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "supplierUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "partId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "partSku": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "quantity": { "type": "number" },
+        "totalPriceInr": { "type": "number" },
+        "deliveryDistrict": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["confirmed", "dispatched", "in_transit", "delivered"] },
+        "expectedDeliveryDate": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "rfqId", "quotationId", "buyerUid", "buyerOrg", "supplierUid", "supplierName", "partId", "partName", "partSku", "quantity", "totalPriceInr", "deliveryDistrict", "status", "expectedDeliveryDate", "createdAt", "updatedAt"]
+    },
+    "SavedPart": {
+      "title": "SavedPart",
+      "description": "Bookmarked industrial spare part for quick maintenance lookup.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partSku": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "partName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "partId", "partSku", "partName", "createdAt"]
+    },
+    "SurplusRequest": {
+      "title": "SurplusRequest",
+      "description": "Factory-to-factory surplus spare-part availability inquiry and response.",
+      "type": "object",
+      "properties": {
+        "inventoryId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "partSku": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "requesterUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterOrg": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "requesterDistrict": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "holderSupplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "holderFactoryName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "holderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestedQty": { "type": "number" },
+        "urgency": { "type": "string", "enum": ["urgent_24h", "breakdown_critical", "planned"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["requested", "availability_confirmed", "transfer_arranged", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inventoryId", "partId", "partName", "partSku", "requesterUid", "requesterOrg", "requesterDistrict", "holderSupplierId", "holderFactoryName", "holderUid", "requestedQty", "urgency", "notes", "status", "createdAt", "updatedAt"]
+    },
+    "SupplierVerification": {
+      "title": "SupplierVerification",
+      "description": "Admin-audited verification level assignment for a supplier.",
+      "type": "object",
+      "properties": {
+        "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "verificationLevel": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 800 },
+        "reviewerEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supplierId", "verificationLevel", "notes", "reviewerEmail", "isPublic", "updatedAt"]
+    },
+    "CustomPart": {
+      "title": "CustomPart",
+      "description": "Catalog part submitted by an authenticated supplier or platform admin.",
+      "type": "object",
+      "properties": {
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "sku": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "manufacturer": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mpn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "subType": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 4, "maxLength": 1000 },
+        "dimensionsSummary": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "compatibilityNotes": { "type": "string", "maxLength": 800 },
+        "referencePriceInr": { "type": "number" },
+        "moq": { "type": "number" },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "isPublished": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["createdByUid", "name", "sku", "manufacturer", "mpn", "category", "subType", "description", "dimensionsSummary", "compatibilityNotes", "referencePriceInr", "moq", "unit", "isPublished", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable operational and security audit trail entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "entityId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "DistrictResearchProgress": {
+      "title": "DistrictResearchProgress",
+      "description": "Resumable district-by-district research checkpoint for the official 36 Maharashtra districts.",
+      "type": "object",
+      "properties": {
+        "districtId": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "districtName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "sequenceOrder": { "type": "number" },
+        "phase": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "in_progress", "paused", "completed", "needs_reverification"] },
+        "companiesImported": { "type": "number" },
+        "duplicatesDetected": { "type": "number" },
+        "outOfDistrictRejected": { "type": "number" },
+        "checkpointVersion": { "type": "string", "maxLength": 64 },
+        "nextDistrictId": { "type": "string", "maxLength": 64 },
+        "updatedByEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["districtId", "districtName", "sequenceOrder", "phase", "status", "companiesImported", "duplicatesDetected", "outOfDistrictRejected", "checkpointVersion", "nextDistrictId", "updatedByEmail", "isPublic", "updatedAt"]
+    },
+    "IndustrialCompany": {
+      "title": "IndustrialCompany",
+      "description": "Verified real Maharashtra industrial company record with provenance and 6-level verification status.",
+      "type": "object",
+      "properties": {
+        "companyId": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "districtId": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "fullAddress": { "type": "string", "minLength": 6, "maxLength": 500 },
+        "pincode": { "type": "string", "maxLength": 12 },
+        "website": { "type": "string", "maxLength": 300 },
+        "enterpriseSize": { "type": "string", "enum": ["Micro", "Small", "Medium", "Large", "Unknown"] },
+        "businessCategory": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "manufacturingOrTrading": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "stockAvailability": { "type": "string", "enum": ["unconfirmed", "confirmed_available", "confirmed_limited", "confirmed_unavailable"] },
+        "verificationLevel": { "type": "number" },
+        "confidenceScore": { "type": "number" },
+        "sourceName": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "sourceUrl": { "type": "string", "minLength": 8, "maxLength": 400 },
+        "evidenceNotes": { "type": "string", "maxLength": 1000 },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyId", "districtId", "district", "companyName", "city", "fullAddress", "pincode", "website", "enterpriseSize", "businessCategory", "manufacturingOrTrading", "stockAvailability", "verificationLevel", "confidenceScore", "sourceName", "sourceUrl", "evidenceNotes", "isPublic", "updatedAt"]
+    },
+    "DuplicateReviewItem": {
+      "title": "DuplicateReviewItem",
+      "description": "Admin review queue entry for possible duplicate or subsidiary company matches.",
+      "type": "object",
+      "properties": {
+        "districtId": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "primaryCompanyId": { "type": "string", "minLength": 3, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "candidateCompanyName": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "matchReason": { "type": "string", "minLength": 4, "maxLength": 600 },
+        "similarityScore": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending_review", "kept_separate", "marked_subsidiary", "merged"] },
+        "reviewedByEmail": { "type": "string", "maxLength": 200 },
+        "reviewNotes": { "type": "string", "maxLength": 800 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["districtId", "primaryCompanyId", "candidateCompanyName", "matchReason", "similarityScore", "status", "reviewedByEmail", "reviewNotes", "updatedAt"]
+    },
+    "DistrictImportJob": {
+      "title": "DistrictImportJob",
+      "description": "Immutable admin audit log of district research batch/CSV imports.",
+      "type": "object",
+      "properties": {
+        "districtId": { "type": "string", "minLength": 3, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sourceLabel": { "type": "string", "minLength": 2, "maxLength": 240 },
+        "triggeredByEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "totalRows": { "type": "number" },
+        "insertedCount": { "type": "number" },
+        "updatedCount": { "type": "number" },
+        "duplicateFlaggedCount": { "type": "number" },
+        "rejectedCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["completed", "completed_with_warnings", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["districtId", "sourceLabel", "triggeredByEmail", "totalRows", "insertedCount", "updatedCount", "duplicateFlaggedCount", "rejectedCount", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles isolated to the owner or platform admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRegistry" },
+      "description": "Trusted admin role assignment documents."
+    },
+    "/inventoryItems/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Supplier-submitted inventory and explicitly shared factory surplus listings."
+    },
+    "/rfqs/{rfqId}": {
+      "schema": { "$ref": "#/entities/Rfq" },
+      "description": "Buyer RFQs with status lifecycle and open-marketplace sharing flag."
+    },
+    "/quotations/{quoteId}": {
+      "schema": { "$ref": "#/entities/Quotation" },
+      "description": "Two-party supplier quotations scoped to buyer and quoting supplier."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/ProcurementOrder" },
+      "description": "Procurement tracking records scoped to buyer and fulfilling supplier."
+    },
+    "/savedParts/{savedId}": {
+      "schema": { "$ref": "#/entities/SavedPart" },
+      "description": "User-private bookmarked spare parts."
+    },
+    "/surplusRequests/{reqId}": {
+      "schema": { "$ref": "#/entities/SurplusRequest" },
+      "description": "Factory-to-factory surplus spare-part connection requests."
+    },
+    "/supplierVerifications/{supplierId}": {
+      "schema": { "$ref": "#/entities/SupplierVerification" },
+      "description": "Admin-audited verification levels (1–5) for suppliers."
+    },
+    "/customParts/{partId}": {
+      "schema": { "$ref": "#/entities/CustomPart" },
+      "description": "Published custom spare parts added by suppliers or admins."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only operational audit trail."
+    },
+    "/districtResearchProgress/{districtId}": {
+      "schema": { "$ref": "#/entities/DistrictResearchProgress" },
+      "description": "Persistent resumable checkpoint tracker for the 36 official Maharashtra districts."
+    },
+    "/industrialCompanies/{companyId}": {
+      "schema": { "$ref": "#/entities/IndustrialCompany" },
+      "description": "Verified real Maharashtra industrial company records separated from synthetic DEMO listings."
+    },
+    "/duplicateReviewQueue/{itemId}": {
+      "schema": { "$ref": "#/entities/DuplicateReviewItem" },
+      "description": "Admin-only review queue for flagged duplicate or subsidiary company candidates."
+    },
+    "/districtImportJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/DistrictImportJob" },
+      "description": "Append-only admin audit log of district CSV/research import batches."
+    }
+  }
+}
