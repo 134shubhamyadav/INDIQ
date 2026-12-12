@@ -90,15 +90,27 @@ const STATUS_BADGE: Record<DistrictResearchStatus, { label: string; cls: string 
 const SAMPLE_CSV_TEMPLATE = `company_name,city,industrial_area,MIDC_name,full_address,pincode,website,enterprise_size,business_category,industry_sector,manufacturing_or_trading,source_name,source_url,verification_level
 "Example Precision Gears Pvt Ltd",Pimpri-Chinchwad,Bhosari MIDC,Pimpri-Chinchwad / Bhosari MIDC,"Plot No. A-10, Sector 7, Bhosari MIDC, Pune - 411026",411026,https://www.midcindia.org,Small,Gearboxes & Drives,Power Transmission,Manufacturer,MIDC Official Portal,https://www.midcindia.org,2`;
 
-export function DistrictIntelligenceDashboard({ readOnlyPublic = false }: { readOnlyPublic?: boolean }) {
+export function DistrictIntelligenceDashboard({
+  readOnlyPublic = false,
+  initialDistrictId,
+}: {
+  readOnlyPublic?: boolean;
+  initialDistrictId?: string;
+}) {
   const { isAdmin, user, notify } = useIndiq();
   const canMutate = isAdmin && !readOnlyPublic;
 
   const [loading, setLoading] = useState(true);
   const [overviewData, setOverviewData] = useState<OverviewApiResponse | null>(null);
-  const [selectedDistrictId, setSelectedDistrictId] = useState<string>('mh-pune');
+  const [selectedDistrictId, setSelectedDistrictId] = useState<string>(initialDistrictId || 'mh-pune');
   const [detailData, setDetailData] = useState<DistrictDetailApiResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+
+  useEffect(() => {
+    if (initialDistrictId) {
+      setSelectedDistrictId(initialDistrictId);
+    }
+  }, [initialDistrictId]);
 
   const [phaseFilter, setPhaseFilter] = useState<'all' | '1' | '2' | '3'>('all');
   const [districtSearch, setDistrictSearch] = useState('');

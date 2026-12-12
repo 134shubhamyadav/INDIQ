@@ -19,12 +19,129 @@
     font-family: var(--font-display);
   }
 
+  h1, h2 {
+    text-wrap: balance;
+  }
+
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+
+  .dark body {
+    letter-spacing: 0.005em;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #84cc16;
+    outline-offset: 2px;
+  }
 }
 
-/* Restrained scrollbar for dense engineering tables */
+/* Signature obsidian active sidebar capsule with bottom electric-lime refraction */
+.indiq-nav-active {
+  background:
+    radial-gradient(65% 80% at 50% 112%, rgba(163, 247, 43, 0.48) 0%, rgba(132, 204, 22, 0.14) 48%, transparent 78%),
+    linear-gradient(180deg, #171a19 0%, #0b0d0d 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 6px 18px -6px rgba(15, 23, 42, 0.35);
+}
+
+/* Signature obsidian bento hero card with ambient lime floor glow */
+.indiq-obsidian-card {
+  background:
+    radial-gradient(75% 58% at 58% 105%, rgba(163, 247, 43, 0.32) 0%, rgba(101, 163, 13, 0.12) 44%, transparent 76%),
+    linear-gradient(180deg, #101312 0%, #090b0b 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Signature AI assistant obsidian panel with centered lime aura */
+.indiq-ai-panel {
+  background:
+    radial-gradient(78% 45% at 50% 34%, rgba(163, 247, 43, 0.2) 0%, rgba(34, 197, 94, 0.07) 48%, transparent 76%),
+    linear-gradient(180deg, #151918 0%, #090b0b 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+/* Luminous glassmorphic energy orb animation */
+@keyframes indiq-orb-float {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translateY(-4px) rotate(6deg) scale(1.025);
+  }
+}
+
+@keyframes indiq-orb-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.indiq-orb-shell {
+  animation: indiq-orb-float 6.5s ease-in-out infinite;
+}
+
+.indiq-orb-swirl {
+  animation: indiq-orb-spin 16s linear infinite;
+}
+
+/* Diagonal hatched lime stripe surface for analytics bars */
+.indiq-lime-hatch {
+  background-image: repeating-linear-gradient(
+    -52deg,
+    #8ee616 0px,
+    #8ee616 4px,
+    #d7fb7d 4px,
+    #d7fb7d 9px
+  );
+}
+
+.dark .indiq-lime-hatch {
+  background-image: repeating-linear-gradient(
+    -52deg,
+    #95ef1c 0px,
+    #95ef1c 4px,
+    #253614 4px,
+    #253614 9px
+  );
+}
+
+/* Subtle architectural SVG corridor flow */
+@keyframes indiq-corridor-dash {
+  from {
+    stroke-dashoffset: 36;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.indiq-corridor-line {
+  stroke-dasharray: 4 5;
+  animation: indiq-corridor-dash 3.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .indiq-orb-shell,
+  .indiq-orb-swirl,
+  .indiq-corridor-line {
+    animation: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Restrained scrollbar */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -35,28 +152,28 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.35);
+  background: rgba(100, 116, 139, 0.32);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(100, 116, 139, 0.55);
+  background: rgba(100, 116, 139, 0.52);
 }
 
 /* MapLibre popup theming */
 .maplibregl-popup-content {
-  border-radius: 8px !important;
+  border-radius: 12px !important;
   padding: 12px 14px !important;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16) !important;
   font-family: var(--font-sans) !important;
 }
 
 .dark .maplibregl-popup-content {
-  background-color: #0f172a !important;
+  background-color: #111415 !important;
   color: #f1f5f9 !important;
-  border: 1px solid #1e293b !important;
+  border: 1px solid #262b2d !important;
 }
 
 .dark .maplibregl-popup-tip {
-  border-top-color: #0f172a !important;
+  border-top-color: #111415 !important;
 }

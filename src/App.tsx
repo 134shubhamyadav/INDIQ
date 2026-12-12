@@ -1,21 +1,30 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   BarChart3,
+  Bell,
   BellRing,
   Bookmark,
   Building2,
+  ChevronDown,
   ClipboardCheck,
+  Compass,
   Database,
   Factory,
+  FileSearch,
   FileText,
+  Home,
   Layers,
   LayoutDashboard,
+  LogIn,
   LogOut,
   Map as MapIcon,
   Menu,
   Moon,
   Package,
+  Scale,
   ScrollText,
+  Search,
   Settings,
   ShieldCheck,
   Sun,
@@ -27,8 +36,10 @@ import { CreateRfqModal, PartDetailModal, SurplusRequestModal } from './componen
 import { AdminDashboard, type AdminTab } from './components/AdminDashboard';
 import { AuthOnboardingView } from './components/AuthOnboardingView';
 import { BuyerDashboard, type BuyerTab } from './components/BuyerDashboard';
+import { CommandPaletteModal, type CommandView } from './components/CommandPaletteModal';
 import { DistrictIntelligenceDashboard } from './components/DistrictIntelligenceDashboard';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { IndustrialBoardView } from './components/IndustrialBoardView';
 import { PartDiscoveryView } from './components/PartDiscoveryView';
 import { PublicLanding } from './components/PublicLanding';
 import { SpecParserView } from './components/SpecParserView';
@@ -39,18 +50,31 @@ import { UrgentAlertCenter } from './components/UrgentAlertCenter';
 import { IndiqProvider, useIndiq } from './context/IndiqContext';
 import type { CatalogPart, NearbySupplierOffer } from './types/indiq';
 
-type AppView =
-  | 'landing'
-  | 'discover'
-  | 'parser'
-  | 'alerts'
-  | 'suppliers'
-  | 'districts'
-  | 'surplus'
-  | 'compare'
-  | 'about'
-  | 'auth'
-  | 'workspace';
+type AppView = CommandView;
+
+const MAIN_NAV_ITEMS: Array<{
+  id: AppView;
+  label: string;
+  icon: typeof Home;
+}> = [
+  { id: 'board', label: 'Dashboard', icon: Home },
+  { id: 'discover', label: 'Discover Parts', icon: Search },
+  { id: 'districts', label: '36-District DB', icon: Database },
+  { id: 'suppliers', label: 'Supplier Map', icon: Compass },
+  { id: 'parser', label: 'AI Spec Parser', icon: FileSearch },
+  { id: 'surplus', label: 'Factory Surplus', icon: Factory },
+  { id: 'compare', label: 'Compare Specs', icon: Scale },
+];
+
+const OTHER_NAV_ITEMS: Array<{
+  id: AppView;
+  label: string;
+  icon: typeof Home;
+}> = [
+  { id: 'alerts', label: 'Urgent Alerts', icon: BellRing },
+  { id: 'workspace', label: 'Workspace', icon: Settings },
+  { id: 'about', label: 'Provenance', icon: ShieldCheck },
+];
 
 function IndiqShell() {
   const {
@@ -66,11 +90,14 @@ function IndiqShell() {
     handleSignOut,
   } = useIndiq();
 
-  const [view, setView] = useState<AppView>('landing');
+  const prefersReduced = useReducedMotion();
+
+  const [view, setView] = useState<AppView>('board');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchDistrict, setSearchDistrict] = useState('All');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [focusedDistrictId, setFocusedDistrictId] = useState<string>('mh-pune');
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
 
   const [buyerTab, setBuyerTab] = useState<BuyerTab>('overview');
   const [supplierTab, setSupplierTab] = useState<SupplierTab>('overview');
@@ -78,22 +105,41 @@ function IndiqShell() {
 
   const [inspectPart, setInspectPart] = useState<CatalogPart | null>(null);
   const [rfqPart, setRfqPart] = useState<CatalogPart | null>(null);
-  const [alertPrefill, setAlertPrefill] = useState<{ part: CatalogPart; notes?: string } | null>(null);
+  const [alertPrefill, setAlertPrefill] = useState<{ part: CatalogPart; notes?: string } | null>(
+    null
+  );
   const [surplusTarget, setSurplusTarget] = useState<{
     part: CatalogPart;
     offer: NearbySupplierOffer;
   } | null>(null);
 
+  // Global Cmd+K / Ctrl+K keyboard shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const navigate = (next: AppView) => {
     setView(next);
-    setMobileMenuOpen(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setMobileRailOpen(false);
+    window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
   };
 
   const handleHeroSearch = (q: string, dist?: string) => {
     setSearchQuery(q);
     setSearchDistrict(dist ?? 'All');
     navigate('discover');
+  };
+
+  const handleOpenDistrict = (districtId: string) => {
+    setFocusedDistrictId(districtId);
+    navigate('districts');
   };
 
   const handleOpenUrgentAlerts = (part: CatalogPart, notes?: string) => {
@@ -107,398 +153,539 @@ function IndiqShell() {
     { id: 'saved', label: 'Saved Parts', icon: Bookmark },
     { id: 'rfqs', label: 'RFQs', icon: FileText },
     { id: 'quotations', label: 'Quotations', icon: ClipboardCheck },
-    { id: 'orders', label: 'Procurement Orders', icon: Truck },
-    { id: 'surplus', label: 'Factory Surplus', icon: Factory },
+    { id: 'orders', label: 'Orders', icon: Truck },
+    { id: 'surplus', label: 'Surplus', icon: Factory },
     { id: 'settings', label: 'Organization', icon: Settings },
   ];
 
   const supplierNav: Array<{ id: SupplierTab; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'inventory', label: 'Inventory & CSV', icon: Package },
-    { id: 'catalog', label: 'Add Catalog Part', icon: Layers },
+    { id: 'catalog', label: 'Add Part', icon: Layers },
     { id: 'rfqs', label: 'Incoming RFQs', icon: FileText },
     { id: 'quotations', label: 'Quotations', icon: ClipboardCheck },
-    { id: 'orders', label: 'Dispatch Orders', icon: Truck },
+    { id: 'orders', label: 'Dispatch', icon: Truck },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-    { id: 'profile', label: 'Supplier Profile', icon: Building2 },
+    { id: 'profile', label: 'Profile', icon: Building2 },
   ];
 
   const adminNav: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
-    { id: 'overview', label: 'Platform Overview', icon: LayoutDashboard },
-    { id: 'districts', label: '36-District Intel DB', icon: MapIcon },
-    { id: 'verification', label: 'Supplier Verification', icon: ShieldCheck },
-    { id: 'quality', label: 'Data Freshness', icon: Database },
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'districts', label: '36-District DB', icon: MapIcon },
+    { id: 'verification', label: 'Verification', icon: ShieldCheck },
+    { id: 'quality', label: 'Freshness', icon: Database },
     { id: 'audit', label: 'Audit Logs', icon: ScrollText },
   ];
 
-  return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#0B1220] text-[#0F172A] dark:text-[#F8FAFC]">
-      {/* Strict 3-Zone Top Navigation Bar */}
-      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0E1729]/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-        <div className="max-w-7xl mx-auto px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-element Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => navigate('landing')}
-            className="font-display text-xl font-extrabold tracking-tight text-[#0F2C59] dark:text-white whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            INDIQ
-          </button>
+  const displayName = profile?.organizationName ?? user?.displayName ?? 'Guest Engineer';
+  const displayHandle = user?.email ?? 'Sign in to sync workspace';
+  const initials = displayName
+    .split(' ')
+    .slice(0, 2)
+    .map((s) => s[0]?.toUpperCase() ?? '')
+    .join('');
 
-          {/* Zone 2: Primary Navigation Links */}
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-300">
-            {[
-              { id: 'discover' as AppView, label: 'Discover' },
-              { id: 'parser' as AppView, label: 'Spec Parser' },
-              { id: 'alerts' as AppView, label: 'Urgent Alerts' },
-              { id: 'suppliers' as AppView, label: 'Suppliers' },
-              { id: 'districts' as AppView, label: '36-District DB' },
-              { id: 'compare' as AppView, label: 'Compare' },
-            ].map((item) => (
+  const renderSidebarContent = () => (
+    <div className="flex flex-col h-full bg-white dark:bg-[#111415]">
+      {/* Brand Lockup */}
+      <div className="h-[72px] px-5 flex items-center justify-between shrink-0">
+        <button
+          type="button"
+          onClick={() => navigate('board')}
+          className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <span
+            aria-hidden="true"
+            className="w-8 h-8 rounded-full bg-[#111415] dark:bg-[#B8F92E] flex items-center justify-center shadow-xs"
+          >
+            <span className="w-3.5 h-3.5 rounded-full border-[2.5px] border-white dark:border-[#111415] relative">
+              <span className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-[#B8F92E] dark:bg-[#111415]" />
+            </span>
+          </span>
+          <span className="font-display text-lg font-bold tracking-tight text-[#111415] dark:text-white">
+            INDIQ
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMobileRailOpen(false)}
+          aria-label="Close sidebar"
+          className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Main + Other Grouped Navigation */}
+      <nav aria-label="Primary sidebar navigation" className="flex-1 overflow-y-auto px-4 py-2 space-y-6">
+        {/* Group 1: Main */}
+        <div className="space-y-1">
+          <div className="px-3 pb-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+            Main
+          </div>
+          {MAIN_NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = view === item.id;
+            return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => navigate(item.id)}
-                className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  view === item.id
-                    ? 'text-[#0284C7] dark:text-[#38BDF8] font-semibold'
-                    : 'hover:text-[#0F172A] dark:hover:text-white'
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-150 whitespace-nowrap cursor-pointer ${
+                  isActive
+                    ? 'indiq-nav-active text-white font-semibold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-[#111415] dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-white/[0.04]'
                 }`}
               >
-                {item.label}
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    isActive ? 'text-white' : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                />
+                <span className="truncate">{item.label}</span>
               </button>
-            ))}
-          </nav>
+            );
+          })}
+        </div>
 
-          {/* Zone 3: Single Primary Action */}
-          <div className="flex items-center gap-3 shrink-0">
+        {/* Group 2: Other */}
+        <div className="space-y-1">
+          <div className="px-3 pb-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+            Other
+          </div>
+          {OTHER_NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = view === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigate(item.id)}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-150 whitespace-nowrap cursor-pointer ${
+                  isActive
+                    ? 'indiq-nav-active text-white font-semibold'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-[#111415] dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-white/[0.04]'
+                }`}
+              >
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    isActive ? 'text-white' : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Contextual Workspace Sub-Tabs when inside Workspace */}
+        {view === 'workspace' && (
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+            <div className="px-2 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+              Active Role
+            </div>
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#191E20] text-[11px] font-semibold">
+              {(['buyer', 'supplier', 'admin'] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setActiveRole(r)}
+                  className={`py-1.5 rounded-lg capitalize transition-colors cursor-pointer ${
+                    activeRole === r
+                      ? 'bg-[#111415] dark:bg-[#B8F92E] text-white dark:text-[#111415]'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-0.5">
+              {activeRole === 'buyer' &&
+                buyerNav.map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setBuyerTab(tab.id);
+                        setMobileRailOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                        buyerTab === tab.id
+                          ? 'bg-[#E9FCA8]/70 dark:bg-[#243414] text-[#111415] dark:text-[#C5FA4B] font-semibold'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-[#111415] dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{tab.label}</span>
+                    </button>
+                  );
+                })}
+
+              {activeRole === 'supplier' &&
+                supplierNav.map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setSupplierTab(tab.id);
+                        setMobileRailOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                        supplierTab === tab.id
+                          ? 'bg-[#E9FCA8]/70 dark:bg-[#243414] text-[#111415] dark:text-[#C5FA4B] font-semibold'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-[#111415] dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{tab.label}</span>
+                    </button>
+                  );
+                })}
+
+              {activeRole === 'admin' &&
+                adminNav.map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setAdminTab(tab.id);
+                        setMobileRailOpen(false);
+                      }}
+                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+                        adminTab === tab.id
+                          ? 'bg-[#E9FCA8]/70 dark:bg-[#243414] text-[#111415] dark:text-[#C5FA4B] font-semibold'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-[#111415] dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{tab.label}</span>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        )}
+      </nav>
+
+      {/* Bottom Auth Action (mirrors clean "Log out" footer in reference) */}
+      <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 shrink-0">
+        {user ? (
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50/70 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span>Log out</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => navigate('auth')}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:text-[#111415] dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
+          >
+            <LogIn className="w-4 h-4 shrink-0" />
+            <span>Sign in</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen flex bg-[#F4F6F5] dark:bg-[#0A0C0D] text-[#111415] dark:text-[#F8FAFC]">
+      {/* Desktop Persistent White Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-[236px] shrink-0 sticky top-0 h-screen border-r border-slate-200/75 dark:border-slate-800/90">
+        {renderSidebarContent()}
+      </aside>
+
+      {/* Mobile Slide-Over Sidebar Drawer */}
+      <AnimatePresence>
+        {mobileRailOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 lg:hidden flex bg-black/45 backdrop-blur-[2px]"
+            onClick={() => setMobileRailOpen(false)}
+          >
+            <motion.aside
+              initial={prefersReduced ? false : { x: -250 }}
+              animate={{ x: 0 }}
+              exit={prefersReduced ? undefined : { x: -250 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-[252px] max-w-[85vw] h-full bg-white dark:bg-[#111415] shadow-2xl"
+            >
+              {renderSidebarContent()}
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Right Main Canvas (Top Utility Bar + Active View) */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Signature Floating-Style Top Utility Bar */}
+        <header className="sticky top-0 z-30 h-[72px] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 bg-[#F4F6F5]/90 dark:bg-[#0A0C0D]/90 backdrop-blur-md">
+          {/* Left: Mobile Sidebar Trigger + Rounded Search Bar with Lime Shortcut */}
+          <div className="flex items-center gap-3 flex-1 max-w-md min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileRailOpen(true)}
+              aria-label="Open navigation menu"
+              className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-full bg-white dark:bg-[#14181A] border border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-200 shrink-0 cursor-pointer"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              className="flex-1 min-w-0 h-11 pl-4 pr-1.5 rounded-full bg-white dark:bg-[#14181A] border border-slate-200/75 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 flex items-center justify-between gap-3 text-left transition-colors shadow-[0_1px_2px_rgba(0,0,0,0.03)] cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2.5 text-sm text-slate-400 truncate">
+                <Search className="w-4 h-4 shrink-0" />
+                <span className="truncate">Search parts, 36 districts...</span>
+              </span>
+              <span className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-full bg-[#E6FD9A] dark:bg-[#243414] text-[#111415] dark:text-[#C5FA4B] font-mono text-[11px] font-semibold whitespace-nowrap shrink-0">
+                ⌘ + K
+              </span>
+            </button>
+          </div>
+
+          {/* Right: Electric-Lime Theme Toggle + Urgent Alerts Bell + Profile */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            {/* Tactile Theme Switch Capsule */}
+            <div
+              role="group"
+              aria-label="Theme selector"
+              className="inline-flex items-center p-1 rounded-full bg-white dark:bg-[#14181A] border border-slate-200/75 dark:border-slate-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (!darkMode) toggleDarkMode();
+                }}
+                aria-label="Switch to dark mode"
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                  darkMode
+                    ? 'bg-[#B8F92E] text-[#111415]'
+                    : 'text-slate-500 hover:text-[#111415]'
+                }`}
+              >
+                <Moon className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (darkMode) toggleDarkMode();
+                }}
+                aria-label="Switch to light mode"
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                  !darkMode
+                    ? 'bg-[#B8F92E] text-[#111415]'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <Sun className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Functional Urgent Alerts Shortcut */}
+            <button
+              type="button"
+              onClick={() => navigate('alerts')}
+              aria-label="Open Urgent Downtime Alerts"
+              className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                view === 'alerts'
+                  ? 'bg-[#111415] dark:bg-[#B8F92E] border-[#111415] dark:border-[#B8F92E] text-white dark:text-[#111415]'
+                  : 'bg-white dark:bg-[#14181A] border-slate-200/75 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
+              }`}
+            >
+              <Bell className="w-4 h-4" />
+            </button>
+
+            {/* User Profile Pill */}
             <button
               type="button"
               onClick={() => navigate(user ? 'workspace' : 'auth')}
-              className="hidden sm:inline-flex items-center px-4 py-2 rounded-lg bg-[#0F2C59] hover:bg-[#173D7A] dark:bg-[#0284C7] dark:hover:bg-[#0369A1] text-white text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-full bg-white dark:bg-[#14181A] border border-slate-200/75 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-colors cursor-pointer"
             >
-              {user ? 'Workspace' : 'Sign In'}
+              <span className="w-8 h-8 rounded-full bg-[#111415] dark:bg-[#243414] text-white dark:text-[#C5FA4B] text-xs font-bold flex items-center justify-center shrink-0">
+                {initials || 'IN'}
+              </span>
+              <span className="text-left leading-tight max-w-[130px] truncate">
+                <span className="block text-xs font-semibold text-[#111415] dark:text-white truncate">
+                  {displayName}
+                </span>
+                <span className="block text-[10px] text-slate-400 truncate">
+                  {displayHandle}
+                </span>
+              </span>
+              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             </button>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-label="Toggle navigation menu"
-              className="md:hidden p-2 rounded-lg text-slate-600 dark:text-slate-300 cursor-pointer"
+          </div>
+        </header>
+
+        {/* Active Viewport Content */}
+        <main className="flex-1 min-w-0 pb-10">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={view}
+              initial={prefersReduced ? false : { opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={prefersReduced ? undefined : { opacity: 0 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
             >
-              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
-          </div>
-        </div>
+              {view === 'board' && (
+                <IndustrialBoardView
+                  onNavigate={(v) => navigate(v)}
+                  onOpenDistrict={handleOpenDistrict}
+                  onSearchPart={handleHeroSearch}
+                />
+              )}
 
-        {/* Mobile Drawer */}
-        {mobileMenuOpen && (
-          <div className="md:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1729] px-6 py-4 space-y-2 text-sm">
-            {[
-              { id: 'discover' as AppView, label: 'Discover Parts' },
-              { id: 'parser' as AppView, label: 'AI PDF & Spec Parser' },
-              { id: 'alerts' as AppView, label: 'Urgent Downtime Alerts' },
-              { id: 'suppliers' as AppView, label: 'Maharashtra Suppliers' },
-              { id: 'districts' as AppView, label: '36-District Verified DB' },
-              { id: 'surplus' as AppView, label: 'Factory Surplus' },
-              { id: 'compare' as AppView, label: 'Technical Compare' },
-              { id: 'about' as AppView, label: 'About & Provenance' },
-              { id: (user ? 'workspace' : 'auth') as AppView, label: user ? 'Open Workspace' : 'Sign In' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigate(item.id)}
-                className="block w-full text-left py-2 font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        )}
-      </header>
+              {view === 'landing' && (
+                <PublicLanding
+                  onSearch={handleHeroSearch}
+                  onNavigate={(v) => navigate(v)}
+                  onOpenDistrict={handleOpenDistrict}
+                  onOpenCommandPalette={() => setCommandOpen(true)}
+                />
+              )}
 
-      {/* Main Content */}
-      <main className="flex-1">
-        {view === 'landing' && (
-          <PublicLanding onSearch={handleHeroSearch} onNavigate={(v) => navigate(v)} />
-        )}
+              {view === 'discover' && (
+                <PartDiscoveryView
+                  initialQuery={searchQuery}
+                  initialDistrict={searchDistrict}
+                  surplusOnlyDefault={false}
+                  onInspectPart={(p) => setInspectPart(p)}
+                  onOpenRfq={(p) => setRfqPart(p)}
+                  onOpenSurplusRequest={(part, offer) => setSurplusTarget({ part, offer })}
+                  onOpenCompare={() => navigate('compare')}
+                />
+              )}
 
-        {view === 'discover' && (
-          <PartDiscoveryView
-            initialQuery={searchQuery}
-            initialDistrict={searchDistrict}
-            surplusOnlyDefault={false}
-            onInspectPart={(p) => setInspectPart(p)}
-            onOpenRfq={(p) => setRfqPart(p)}
-            onOpenSurplusRequest={(part, offer) => setSurplusTarget({ part, offer })}
-            onOpenCompare={() => navigate('compare')}
-          />
-        )}
+              {view === 'parser' && (
+                <SpecParserView
+                  onSendToDiscovery={handleHeroSearch}
+                  onInspectPart={(p) => setInspectPart(p)}
+                  onOpenRfq={(p) => setRfqPart(p)}
+                  onBroadcastUrgent={handleOpenUrgentAlerts}
+                />
+              )}
 
-        {view === 'parser' && (
-          <SpecParserView
-            onSendToDiscovery={handleHeroSearch}
-            onInspectPart={(p) => setInspectPart(p)}
-            onOpenRfq={(p) => setRfqPart(p)}
-            onBroadcastUrgent={handleOpenUrgentAlerts}
-          />
-        )}
+              {view === 'alerts' && (
+                <UrgentAlertCenter
+                  prefillPart={alertPrefill?.part ?? null}
+                  prefillNotes={alertPrefill?.notes ?? ''}
+                />
+              )}
 
-        {view === 'alerts' && (
-          <UrgentAlertCenter
-            prefillPart={alertPrefill?.part ?? null}
-            prefillNotes={alertPrefill?.notes ?? ''}
-          />
-        )}
+              {view === 'surplus' && (
+                <PartDiscoveryView
+                  initialQuery=""
+                  initialDistrict="All"
+                  surplusOnlyDefault={true}
+                  onInspectPart={(p) => setInspectPart(p)}
+                  onOpenRfq={(p) => setRfqPart(p)}
+                  onOpenSurplusRequest={(part, offer) => setSurplusTarget({ part, offer })}
+                  onOpenCompare={() => navigate('compare')}
+                />
+              )}
 
-        {view === 'surplus' && (
-          <PartDiscoveryView
-            initialQuery=""
-            initialDistrict="All"
-            surplusOnlyDefault={true}
-            onInspectPart={(p) => setInspectPart(p)}
-            onOpenRfq={(p) => setRfqPart(p)}
-            onOpenSurplusRequest={(part, offer) => setSurplusTarget({ part, offer })}
-            onOpenCompare={() => navigate('compare')}
-          />
-        )}
+              {view === 'suppliers' && (
+                <SupplierDirectoryView onOpenRfq={(p) => setRfqPart(p)} />
+              )}
 
-        {view === 'suppliers' && (
-          <SupplierDirectoryView onOpenRfq={(p) => setRfqPart(p)} />
-        )}
-
-        {view === 'districts' && (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-            <DistrictIntelligenceDashboard readOnlyPublic={!isAdmin} />
-          </div>
-        )}
-
-        {view === 'compare' && (
-          <TechnicalCompareView onOpenRfq={(p) => setRfqPart(p)} />
-        )}
-
-        {view === 'about' && <AboutProvenanceView />}
-
-        {view === 'auth' && (
-          <AuthOnboardingView onComplete={() => navigate('workspace')} />
-        )}
-
-        {view === 'workspace' && (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-            <div className="flex flex-col lg:flex-row gap-6">
-              {/* Workspace Sidebar */}
-              <aside className="lg:w-64 shrink-0 space-y-4">
-                <div className="p-4 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#0F172A] dark:text-white truncate">
-                        {profile?.organizationName ?? user?.displayName ?? 'Guest Preview'}
-                      </div>
-                      <div className="text-[11px] font-mono text-slate-500 truncate">
-                        {user?.email ?? 'Sign in to sync Firestore'}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setMobileSidebarOpen((v) => !v)}
-                      className="lg:hidden text-xs font-semibold text-[#0284C7] cursor-pointer"
-                    >
-                      {mobileSidebarOpen ? 'Hide' : 'Menu'}
-                    </button>
-                  </div>
-
-                  {/* Role Switcher */}
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-[#0B1220] text-[11px] font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => setActiveRole('buyer')}
-                      className={`py-1.5 rounded-md transition-colors cursor-pointer ${
-                        activeRole === 'buyer'
-                          ? 'bg-white dark:bg-[#111A2E] text-[#0284C7] shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400'
-                      }`}
-                    >
-                      Buyer
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveRole('supplier')}
-                      className={`py-1.5 rounded-md transition-colors cursor-pointer ${
-                        activeRole === 'supplier'
-                          ? 'bg-white dark:bg-[#111A2E] text-[#0284C7] shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400'
-                      }`}
-                    >
-                      Supplier
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveRole('admin')}
-                      className={`py-1.5 rounded-md transition-colors cursor-pointer ${
-                        activeRole === 'admin'
-                          ? 'bg-white dark:bg-[#111A2E] text-[#0284C7] shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400'
-                      }`}
-                    >
-                      Admin
-                    </button>
-                  </div>
-                </div>
-
-                {/* Role Navigation Items */}
-                <div
-                  className={`${
-                    mobileSidebarOpen ? 'block' : 'hidden'
-                  } lg:block p-2 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-1`}
-                >
-                  {activeRole === 'buyer' &&
-                    buyerNav.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            setBuyerTab(item.id);
-                            setMobileSidebarOpen(false);
-                          }}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                            buyerTab === item.id
-                              ? 'bg-[#0284C7]/10 text-[#0284C7] dark:text-[#38BDF8] font-semibold'
-                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                          }`}
-                        >
-                          <Icon className="w-4 h-4 shrink-0" />
-                          {item.label}
-                        </button>
-                      );
-                    })}
-
-                  {activeRole === 'supplier' &&
-                    supplierNav.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            setSupplierTab(item.id);
-                            setMobileSidebarOpen(false);
-                          }}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                            supplierTab === item.id
-                              ? 'bg-[#0284C7]/10 text-[#0284C7] dark:text-[#38BDF8] font-semibold'
-                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                          }`}
-                        >
-                          <Icon className="w-4 h-4 shrink-0" />
-                          {item.label}
-                        </button>
-                      );
-                    })}
-
-                  {activeRole === 'admin' &&
-                    adminNav.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            setAdminTab(item.id);
-                            setMobileSidebarOpen(false);
-                          }}
-                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                            adminTab === item.id
-                              ? 'bg-[#0284C7]/10 text-[#0284C7] dark:text-[#38BDF8] font-semibold'
-                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                          }`}
-                        >
-                          <Icon className="w-4 h-4 shrink-0" />
-                          {item.label}
-                        </button>
-                      );
-                    })}
-
-                  <div className="pt-2 mt-2 border-t border-slate-200 dark:border-slate-800 space-y-1">
-                    <button
-                      type="button"
-                      onClick={toggleDarkMode}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
-                    >
-                      {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                      {darkMode ? 'Light Theme' : 'Dark Theme'}
-                    </button>
-                    {user && (
-                      <button
-                        type="button"
-                        onClick={() => void handleSignOut()}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
-                      >
-                        <LogOut className="w-4 h-4" />
-                        Sign Out
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </aside>
-
-              {/* Workspace Main Panel */}
-              <div className="flex-1 min-w-0">
-                {activeRole === 'buyer' && (
-                  <BuyerDashboard
-                    activeTab={buyerTab}
-                    onChangeTab={setBuyerTab}
-                    onOpenDiscover={() => navigate('discover')}
-                    onOpenRfq={(p) => setRfqPart(p)}
-                    onOpenSurplusRequest={(part, offer) => setSurplusTarget({ part, offer })}
+              {view === 'districts' && (
+                <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
+                  <DistrictIntelligenceDashboard
+                    readOnlyPublic={!isAdmin}
+                    initialDistrictId={focusedDistrictId}
                   />
-                )}
-                {activeRole === 'supplier' && (
-                  <SupplierDashboard activeTab={supplierTab} onChangeTab={setSupplierTab} />
-                )}
-                {activeRole === 'admin' && <AdminDashboard activeTab={adminTab} />}
-                {activeRole === 'admin' && !isAdmin && (
-                  <div className="mt-4 text-xs text-slate-500">
-                    Tip: Switch to Buyer or Supplier tabs above to test procurement and inventory workflows.
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-      </main>
+                </div>
+              )}
 
-      {/* Quiet Footer with Theme Switcher */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0E1729]">
-        <div className="max-w-7xl mx-auto px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <div className="space-y-1">
-            <div className="font-display font-bold text-sm text-[#0F172A] dark:text-white">
-              INDIQ · Industrial Intelligence Network
-            </div>
-            <div>
-              Maharashtra-first industrial spare-part discovery · MIDC zones officially referenced · Sample listings labeled DEMO
-            </div>
-          </div>
-          <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={() => navigate('about')}
-              className="hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
-            >
-              Data Provenance
-            </button>
-            <button
-              type="button"
-              onClick={toggleDarkMode}
-              className="inline-flex items-center gap-1.5 hover:text-[#0F172A] dark:hover:text-white cursor-pointer"
-            >
-              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-              {darkMode ? 'Light Mode' : 'Dark Mode'}
-            </button>
-          </div>
-        </div>
-      </footer>
+              {view === 'compare' && (
+                <TechnicalCompareView onOpenRfq={(p) => setRfqPart(p)} />
+              )}
+
+              {view === 'about' && <AboutProvenanceView />}
+
+              {view === 'auth' && (
+                <AuthOnboardingView onComplete={() => navigate('workspace')} />
+              )}
+
+              {view === 'workspace' && (
+                <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
+                  {/* Mobile Role Switcher */}
+                  <div className="lg:hidden flex items-center p-2 rounded-2xl bg-white dark:bg-[#131718] border border-slate-200/80 dark:border-slate-800">
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0A0C0D] text-xs font-semibold flex-1">
+                      {(['buyer', 'supplier', 'admin'] as const).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => setActiveRole(r)}
+                          className={`py-1.5 rounded-lg capitalize cursor-pointer ${
+                            activeRole === r
+                              ? 'bg-[#111415] dark:bg-[#B8F92E] text-white dark:text-[#111415]'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {r}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {activeRole === 'buyer' && (
+                    <BuyerDashboard
+                      activeTab={buyerTab}
+                      onChangeTab={setBuyerTab}
+                      onOpenDiscover={() => navigate('discover')}
+                      onOpenRfq={(p) => setRfqPart(p)}
+                      onOpenSurplusRequest={(part, offer) => setSurplusTarget({ part, offer })}
+                    />
+                  )}
+                  {activeRole === 'supplier' && (
+                    <SupplierDashboard activeTab={supplierTab} onChangeTab={setSupplierTab} />
+                  )}
+                  {activeRole === 'admin' && <AdminDashboard activeTab={adminTab} />}
+                  {activeRole === 'admin' && !isAdmin && (
+                    <div className="mt-4 text-xs text-slate-500">
+                      Switch to Buyer or Supplier roles in the sidebar to test procurement and
+                      inventory workflows.
+                    </div>
+                  )}
+                </div>
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
+
+      {/* Global Command Palette (Cmd+K / Ctrl+K) */}
+      <CommandPaletteModal
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        onNavigate={(v) => navigate(v)}
+        onOpenDistrict={handleOpenDistrict}
+        onSearchPart={handleHeroSearch}
+        onToggleDarkMode={toggleDarkMode}
+        darkMode={darkMode}
+        isSignedIn={Boolean(user)}
+      />
 
       {/* Global Interactive Modals */}
       {inspectPart && (
@@ -529,21 +716,27 @@ function IndiqShell() {
       {/* Toast Notifications */}
       {toasts.length > 0 && (
         <div className="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm w-full pointer-events-none">
-          {toasts.map((t) => (
-            <div
-              key={t.id}
-              className="pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] text-xs font-medium shadow-lg"
-            >
-              <span>{t.text}</span>
-              <button
-                type="button"
-                onClick={() => dismissToast(t.id)}
-                className="opacity-70 hover:opacity-100 cursor-pointer"
+          <AnimatePresence>
+            {toasts.map((t) => (
+              <motion.div
+                key={t.id}
+                initial={prefersReduced ? false : { opacity: 0, y: 12, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={prefersReduced ? undefined : { opacity: 0, y: 6, scale: 0.98 }}
+                transition={{ duration: 0.18 }}
+                className="pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#111415] dark:bg-white text-white dark:text-[#111415] text-xs font-medium shadow-lg"
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          ))}
+                <span>{t.text}</span>
+                <button
+                  type="button"
+                  onClick={() => dismissToast(t.id)}
+                  className="opacity-70 hover:opacity-100 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </motion.div>
+            ))}
+          </AnimatePresence>
         </div>
       )}
     </div>
