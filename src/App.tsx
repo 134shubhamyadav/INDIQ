@@ -1,19 +1,19 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
+  ArrowLeft,
   BarChart3,
   Bell,
   BellRing,
   Bookmark,
   Building2,
-  ChevronDown,
   ClipboardCheck,
+  Command,
   Compass,
   Database,
   Factory,
   FileSearch,
   FileText,
-  Home,
   Layers,
   LayoutDashboard,
   LogIn,
@@ -47,33 +47,33 @@ import { SupplierDashboard, type SupplierTab } from './components/SupplierDashbo
 import { SupplierDirectoryView } from './components/SupplierDirectoryView';
 import { TechnicalCompareView } from './components/TechnicalCompareView';
 import { UrgentAlertCenter } from './components/UrgentAlertCenter';
+import { Button, NavigationItem } from './components/ui/IndiqPrimitives';
 import { IndiqProvider, useIndiq } from './context/IndiqContext';
 import type { CatalogPart, NearbySupplierOffer } from './types/indiq';
 
 type AppView = CommandView;
 
-const MAIN_NAV_ITEMS: Array<{
+const DISCOVER_NAV: Array<{
   id: AppView;
   label: string;
-  icon: typeof Home;
+  meta?: string;
+  icon: typeof Search;
 }> = [
-  { id: 'board', label: 'Dashboard', icon: Home },
-  { id: 'discover', label: 'Discover Parts', icon: Search },
-  { id: 'districts', label: '36-District DB', icon: Database },
-  { id: 'suppliers', label: 'Supplier Map', icon: Compass },
+  { id: 'discover', label: 'Spare Part Search', icon: Search },
+  { id: 'districts', label: 'District Intelligence', meta: '36', icon: Database },
+  { id: 'suppliers', label: 'Supplier Directory', icon: Compass },
   { id: 'parser', label: 'AI Spec Parser', icon: FileSearch },
-  { id: 'surplus', label: 'Factory Surplus', icon: Factory },
-  { id: 'compare', label: 'Compare Specs', icon: Scale },
+  { id: 'compare', label: 'Part Comparison', icon: Scale },
+  { id: 'surplus', label: 'Surplus Marketplace', icon: Factory },
+  { id: 'board', label: 'Executive Board', icon: LayoutDashboard },
 ];
 
-const OTHER_NAV_ITEMS: Array<{
-  id: AppView;
-  label: string;
-  icon: typeof Home;
-}> = [
-  { id: 'alerts', label: 'Urgent Alerts', icon: BellRing },
-  { id: 'workspace', label: 'Workspace', icon: Settings },
-  { id: 'about', label: 'Provenance', icon: ShieldCheck },
+const PUBLIC_TOP_LINKS: Array<{ id: AppView; label: string }> = [
+  { id: 'discover', label: 'Discover Parts' },
+  { id: 'districts', label: '36-District DB' },
+  { id: 'suppliers', label: 'Supplier Map' },
+  { id: 'parser', label: 'Spec Parser' },
+  { id: 'surplus', label: 'Surplus' },
 ];
 
 function IndiqShell() {
@@ -92,7 +92,8 @@ function IndiqShell() {
 
   const prefersReduced = useReducedMotion();
 
-  const [view, setView] = useState<AppView>('board');
+  // Default to the redesigned public B2B editorial homepage
+  const [view, setView] = useState<AppView>('landing');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchDistrict, setSearchDistrict] = useState('All');
   const [focusedDistrictId, setFocusedDistrictId] = useState<string>('mh-pune');
@@ -113,6 +114,13 @@ function IndiqShell() {
     offer: NearbySupplierOffer;
   } | null>(null);
 
+  // Enforce RBAC if a non-admin session lands on admin role
+  useEffect(() => {
+    if (!isAdmin && activeRole === 'admin') {
+      setActiveRole('buyer');
+    }
+  }, [isAdmin, activeRole, setActiveRole]);
+
   // Global Cmd+K / Ctrl+K keyboard shortcut for Command Palette
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -131,6 +139,18 @@ function IndiqShell() {
     window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
   };
 
+  const openOperateWorkspace = (role: 'buyer' | 'supplier') => {
+    setActiveRole(role);
+    navigate('workspace');
+  };
+
+  const openGovernanceTab = (tab: AdminTab) => {
+    if (!isAdmin) return;
+    setActiveRole('admin');
+    setAdminTab(tab);
+    navigate('workspace');
+  };
+
   const handleHeroSearch = (q: string, dist?: string) => {
     setSearchQuery(q);
     setSearchDistrict(dist ?? 'All');
@@ -147,33 +167,33 @@ function IndiqShell() {
     navigate('alerts');
   };
 
-  const buyerNav: Array<{ id: BuyerTab; label: string; icon: typeof LayoutDashboard }> = [
+  const buyerSubTabs: Array<{ id: BuyerTab; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'alerts', label: 'Urgent Alerts', icon: BellRing },
-    { id: 'saved', label: 'Saved Parts', icon: Bookmark },
     { id: 'rfqs', label: 'RFQs', icon: FileText },
     { id: 'quotations', label: 'Quotations', icon: ClipboardCheck },
     { id: 'orders', label: 'Orders', icon: Truck },
-    { id: 'surplus', label: 'Surplus', icon: Factory },
+    { id: 'alerts', label: 'Urgent Alerts', icon: BellRing },
+    { id: 'saved', label: 'Saved Parts', icon: Bookmark },
+    { id: 'surplus', label: 'Surplus Requests', icon: Factory },
     { id: 'settings', label: 'Organization', icon: Settings },
   ];
 
-  const supplierNav: Array<{ id: SupplierTab; label: string; icon: typeof LayoutDashboard }> = [
+  const supplierSubTabs: Array<{ id: SupplierTab; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'inventory', label: 'Inventory & CSV', icon: Package },
     { id: 'catalog', label: 'Add Part', icon: Layers },
     { id: 'rfqs', label: 'Incoming RFQs', icon: FileText },
     { id: 'quotations', label: 'Quotations', icon: ClipboardCheck },
-    { id: 'orders', label: 'Dispatch', icon: Truck },
+    { id: 'orders', label: 'Dispatch Orders', icon: Truck },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
-    { id: 'profile', label: 'Profile', icon: Building2 },
+    { id: 'profile', label: 'Supplier Profile', icon: Building2 },
   ];
 
-  const adminNav: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'districts', label: '36-District DB', icon: MapIcon },
-    { id: 'verification', label: 'Verification', icon: ShieldCheck },
-    { id: 'quality', label: 'Freshness', icon: Database },
+  const governItems: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
+    { id: 'overview', label: 'Admin Overview', icon: LayoutDashboard },
+    { id: 'verification', label: 'Supplier Verification', icon: ShieldCheck },
+    { id: 'quality', label: 'Data Quality', icon: Database },
+    { id: 'districts', label: 'District Governance', icon: MapIcon },
     { id: 'audit', label: 'Audit Logs', icon: ScrollText },
   ];
 
@@ -185,226 +205,375 @@ function IndiqShell() {
     .map((s) => s[0]?.toUpperCase() ?? '')
     .join('');
 
-  const renderSidebarContent = () => (
-    <div className="flex flex-col h-full bg-white dark:bg-[#111415]">
-      {/* Brand Lockup */}
-      <div className="h-[72px] px-5 flex items-center justify-between shrink-0">
-        <button
-          type="button"
-          onClick={() => navigate('board')}
-          className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <span
-            aria-hidden="true"
-            className="w-8 h-8 rounded-full bg-[#111415] dark:bg-[#B8F92E] flex items-center justify-center shadow-xs"
-          >
-            <span className="w-3.5 h-3.5 rounded-full border-[2.5px] border-white dark:border-[#111415] relative">
-              <span className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-[#B8F92E] dark:bg-[#111415]" />
-            </span>
-          </span>
-          <span className="font-display text-lg font-bold tracking-tight text-[#111415] dark:text-white">
-            INDIQ
-          </span>
-        </button>
+  const BrandMark = ({ onClick }: { onClick: () => void }) => (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 cursor-pointer"
+    >
+      <span
+        aria-hidden="true"
+        className="w-7 h-7 rounded-[4px] bg-[#09090B] dark:bg-[#B8F34A] flex items-center justify-center"
+      >
+        <span className="w-3 h-3 border-2 border-[#B8F34A] dark:border-[#09090B]" />
+      </span>
+      <span className="font-display text-base font-bold tracking-tight text-[#09090B] dark:text-[#F4F4F2]">
+        INDIQ
+      </span>
+    </button>
+  );
 
+  const renderSidebarContent = () => (
+    <div className="flex flex-col h-full bg-white dark:bg-[#0D0D10]">
+      {/* Brand Lockup */}
+      <div className="h-[64px] px-4 flex items-center justify-between border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 shrink-0">
+        <BrandMark onClick={() => navigate('landing')} />
         <button
           type="button"
           onClick={() => setMobileRailOpen(false)}
           aria-label="Close sidebar"
-          className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+          className="lg:hidden p-1.5 rounded-md text-zinc-500 hover:text-[#09090B] dark:hover:text-[#F4F4F2] cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Main + Other Grouped Navigation */}
-      <nav aria-label="Primary sidebar navigation" className="flex-1 overflow-y-auto px-4 py-2 space-y-6">
-        {/* Group 1: Main */}
+      {/* Back to Public Homepage */}
+      <div className="px-3 pt-3">
+        <button
+          type="button"
+          onClick={() => navigate('landing')}
+          className="w-full flex items-center gap-2 px-3 py-1.5 rounded-md font-mono text-[11px] text-zinc-500 dark:text-[#A1A1AA] hover:text-[#09090B] dark:hover:text-[#B8F34A] hover:bg-[#09090B]/[0.04] dark:hover:bg-[#F4F4F2]/[0.04] transition-colors cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Public Homepage
+        </button>
+      </div>
+
+      {/* Three Experience Groups: DISCOVER · OPERATE · GOVERN (Admin-only) */}
+      <nav aria-label="INDIQ application navigation" className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+        {/* GROUP 1: DISCOVER */}
         <div className="space-y-1">
-          <div className="px-3 pb-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
-            Main
+          <div className="px-3 pb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-400 dark:text-zinc-500">
+            DISCOVER
           </div>
-          {MAIN_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = view === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigate(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-150 whitespace-nowrap cursor-pointer ${
-                  isActive
-                    ? 'indiq-nav-active text-white font-semibold'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-[#111415] dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-white/[0.04]'
-                }`}
-              >
-                <Icon
-                  className={`w-4 h-4 shrink-0 ${
-                    isActive ? 'text-white' : 'text-slate-400 dark:text-slate-500'
-                  }`}
-                />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
+          {DISCOVER_NAV.map((item) => (
+            <NavigationItem
+              key={item.id}
+              icon={item.icon}
+              label={item.label}
+              meta={item.meta}
+              active={view === item.id}
+              onClick={() => navigate(item.id)}
+            />
+          ))}
         </div>
 
-        {/* Group 2: Other */}
+        {/* GROUP 2: OPERATE */}
         <div className="space-y-1">
-          <div className="px-3 pb-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
-            Other
+          <div className="px-3 pb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-400 dark:text-zinc-500">
+            OPERATE
           </div>
-          {OTHER_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = view === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigate(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-150 whitespace-nowrap cursor-pointer ${
-                  isActive
-                    ? 'indiq-nav-active text-white font-semibold'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-[#111415] dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-white/[0.04]'
-                }`}
-              >
-                <Icon
-                  className={`w-4 h-4 shrink-0 ${
-                    isActive ? 'text-white' : 'text-slate-400 dark:text-slate-500'
-                  }`}
-                />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
+          <NavigationItem
+            icon={FileText}
+            label="Buyer Workspace"
+            active={view === 'workspace' && activeRole === 'buyer'}
+            onClick={() => openOperateWorkspace('buyer')}
+          />
+          <NavigationItem
+            icon={Package}
+            label="Supplier Workspace"
+            active={view === 'workspace' && activeRole === 'supplier'}
+            onClick={() => openOperateWorkspace('supplier')}
+          />
+          <NavigationItem
+            icon={BellRing}
+            label="Urgent Alerts"
+            active={view === 'alerts'}
+            onClick={() => navigate('alerts')}
+          />
+          <NavigationItem
+            icon={ShieldCheck}
+            label="Data Provenance"
+            active={view === 'about'}
+            onClick={() => navigate('about')}
+          />
+
+          {/* Contextual Buyer/Supplier Sub-Navigation */}
+          {view === 'workspace' && activeRole === 'buyer' && (
+            <div className="mt-2 ml-3 pl-3 border-l border-[#09090B]/12 dark:border-[#F4F4F2]/12 space-y-0.5">
+              {buyerSubTabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = buyerTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setBuyerTab(tab.id);
+                      setMobileRailOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-xs transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#B8F34A]/25 dark:bg-[#B8F34A]/15 text-[#09090B] dark:text-[#B8F34A] font-semibold'
+                        : 'text-zinc-500 dark:text-[#A1A1AA] hover:text-[#09090B] dark:hover:text-[#F4F4F2]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {view === 'workspace' && activeRole === 'supplier' && (
+            <div className="mt-2 ml-3 pl-3 border-l border-[#09090B]/12 dark:border-[#F4F4F2]/12 space-y-0.5">
+              {supplierSubTabs.map((tab) => {
+                const Icon = tab.icon;
+                const active = supplierTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setSupplierTab(tab.id);
+                      setMobileRailOpen(false);
+                    }}
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-xs transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#B8F34A]/25 dark:bg-[#B8F34A]/15 text-[#09090B] dark:text-[#B8F34A] font-semibold'
+                        : 'text-zinc-500 dark:text-[#A1A1AA] hover:text-[#09090B] dark:hover:text-[#F4F4F2]'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {/* Contextual Workspace Sub-Tabs when inside Workspace */}
-        {view === 'workspace' && (
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-            <div className="px-2 text-[11px] font-medium text-slate-400 dark:text-slate-500">
-              Active Role
+        {/* GROUP 3: GOVERN — Strictly rendered ONLY for authenticated Admin accounts */}
+        {isAdmin && (
+          <div className="space-y-1 pt-2 border-t border-[#09090B]/10 dark:border-[#F4F4F2]/10">
+            <div className="px-3 pb-1 flex items-center justify-between font-mono text-[10px] font-semibold tracking-wider text-zinc-400 dark:text-zinc-500">
+              <span>GOVERN</span>
+              <span className="text-[#4D7C0F] dark:text-[#B8F34A]">ADMIN</span>
             </div>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#191E20] text-[11px] font-semibold">
-              {(['buyer', 'supplier', 'admin'] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setActiveRole(r)}
-                  className={`py-1.5 rounded-lg capitalize transition-colors cursor-pointer ${
-                    activeRole === r
-                      ? 'bg-[#111415] dark:bg-[#B8F92E] text-white dark:text-[#111415]'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-0.5">
-              {activeRole === 'buyer' &&
-                buyerNav.map((tab) => {
-                  const Icon = tab.icon;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        setBuyerTab(tab.id);
-                        setMobileRailOpen(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
-                        buyerTab === tab.id
-                          ? 'bg-[#E9FCA8]/70 dark:bg-[#243414] text-[#111415] dark:text-[#C5FA4B] font-semibold'
-                          : 'text-slate-500 dark:text-slate-400 hover:text-[#111415] dark:hover:text-white'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{tab.label}</span>
-                    </button>
-                  );
-                })}
-
-              {activeRole === 'supplier' &&
-                supplierNav.map((tab) => {
-                  const Icon = tab.icon;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        setSupplierTab(tab.id);
-                        setMobileRailOpen(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
-                        supplierTab === tab.id
-                          ? 'bg-[#E9FCA8]/70 dark:bg-[#243414] text-[#111415] dark:text-[#C5FA4B] font-semibold'
-                          : 'text-slate-500 dark:text-slate-400 hover:text-[#111415] dark:hover:text-white'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{tab.label}</span>
-                    </button>
-                  );
-                })}
-
-              {activeRole === 'admin' &&
-                adminNav.map((tab) => {
-                  const Icon = tab.icon;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        setAdminTab(tab.id);
-                        setMobileRailOpen(false);
-                      }}
-                      className={`w-full flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
-                        adminTab === tab.id
-                          ? 'bg-[#E9FCA8]/70 dark:bg-[#243414] text-[#111415] dark:text-[#C5FA4B] font-semibold'
-                          : 'text-slate-500 dark:text-slate-400 hover:text-[#111415] dark:hover:text-white'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{tab.label}</span>
-                    </button>
-                  );
-                })}
-            </div>
+            {governItems.map((item) => (
+              <NavigationItem
+                key={item.id}
+                icon={item.icon}
+                label={item.label}
+                active={view === 'workspace' && activeRole === 'admin' && adminTab === item.id}
+                onClick={() => openGovernanceTab(item.id)}
+              />
+            ))}
           </div>
         )}
       </nav>
 
-      {/* Bottom Auth Action (mirrors clean "Log out" footer in reference) */}
-      <div className="p-4 border-t border-slate-100 dark:border-slate-800/80 shrink-0">
+      {/* Bottom Auth Footer */}
+      <div className="p-3 border-t border-[#09090B]/10 dark:border-[#F4F4F2]/10 shrink-0">
         {user ? (
           <button
             type="button"
             onClick={() => void handleSignOut()}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50/70 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-zinc-600 dark:text-[#A1A1AA] hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            <span>Log out</span>
+            <span>Sign out</span>
           </button>
         ) : (
           <button
             type="button"
             onClick={() => navigate('auth')}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-[13px] font-medium text-slate-600 dark:text-slate-300 hover:text-[#111415] dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-white/[0.05] transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-md text-xs font-medium text-[#09090B] dark:text-[#F4F4F2] bg-[#F4F4F2] dark:bg-[#18181B] border border-[#09090B]/10 dark:border-[#F4F4F2]/10 hover:border-[#09090B]/35 dark:hover:border-[#B8F34A]/50 transition-colors cursor-pointer"
           >
             <LogIn className="w-4 h-4 shrink-0" />
-            <span>Sign in</span>
+            <span>Sign in / Onboard</span>
           </button>
         )}
       </div>
     </div>
   );
 
+  /* ==================== PUBLIC EDITORIAL SHELL (LANDING VIEW) ==================== */
+  if (view === 'landing') {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F4F4F2] dark:bg-[#09090B] text-[#09090B] dark:text-[#F4F4F2]">
+        {/* Clean 3-Zone Editorial Top Bar (Zero Admin Links Exposed Publicly) */}
+        <header className="sticky top-0 z-40 h-[64px] border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 bg-[#F4F4F2]/92 dark:bg-[#09090B]/92 backdrop-blur-md">
+          <div className="max-w-[1400px] mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-6 min-w-0">
+              <BrandMark onClick={() => navigate('landing')} />
+              <nav aria-label="Public platform navigation" className="hidden lg:flex items-center gap-1">
+                {PUBLIC_TOP_LINKS.map((link) => (
+                  <button
+                    key={link.id}
+                    type="button"
+                    onClick={() => navigate(link.id)}
+                    className="px-3 py-1.5 rounded-md text-xs font-medium text-zinc-600 dark:text-[#A1A1AA] hover:text-[#09090B] dark:hover:text-[#F4F4F2] hover:bg-[#09090B]/[0.05] dark:hover:bg-[#F4F4F2]/[0.06] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    {link.label}
+                  </button>
+                ))}
+              </nav>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCommandOpen(true)}
+                aria-label="Open command search"
+                className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-white dark:bg-[#111114] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 text-xs text-zinc-500 dark:text-[#A1A1AA] hover:text-[#09090B] dark:hover:text-[#F4F4F2] transition-colors cursor-pointer"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Search</span>
+                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F4F4F2] dark:bg-[#18181B] border border-[#09090B]/10 dark:border-[#F4F4F2]/10">
+                  ⌘K
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleDarkMode}
+                aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="w-9 h-9 rounded-md bg-white dark:bg-[#111114] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 flex items-center justify-center text-zinc-700 dark:text-[#F4F4F2] hover:border-[#09090B]/35 dark:hover:border-[#B8F34A]/50 transition-colors cursor-pointer"
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              </button>
+
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => navigate(user ? 'workspace' : 'auth')}
+              >
+                {user ? 'Workspace' : 'Sign In'}
+              </Button>
+
+              <button
+                type="button"
+                onClick={() => setMobileRailOpen(true)}
+                aria-label="Open navigation menu"
+                className="lg:hidden w-9 h-9 rounded-md bg-white dark:bg-[#111114] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 flex items-center justify-center cursor-pointer"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Mobile Public Drawer */}
+        <AnimatePresence>
+          {mobileRailOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+              className="fixed inset-0 z-50 lg:hidden flex bg-[#09090B]/55"
+              onClick={() => setMobileRailOpen(false)}
+            >
+              <motion.aside
+                initial={prefersReduced ? false : { x: -260 }}
+                animate={{ x: 0 }}
+                exit={prefersReduced ? undefined : { x: -260 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-[260px] max-w-[85vw] h-full bg-white dark:bg-[#0D0D10] shadow-2xl"
+              >
+                {renderSidebarContent()}
+              </motion.aside>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <main className="flex-1 min-w-0">
+          <PublicLanding
+            onSearch={handleHeroSearch}
+            onNavigate={(v) => navigate(v)}
+            onOpenDistrict={handleOpenDistrict}
+            onOpenCommandPalette={() => setCommandOpen(true)}
+            onInspectPart={(p) => setInspectPart(p)}
+            onOpenRfq={(p) => setRfqPart(p)}
+          />
+        </main>
+
+        <CommandPaletteModal
+          open={commandOpen}
+          onClose={() => setCommandOpen(false)}
+          onNavigate={(v) => navigate(v)}
+          onOpenDistrict={handleOpenDistrict}
+          onSearchPart={handleHeroSearch}
+          onOpenGovernance={openGovernanceTab}
+          onToggleDarkMode={toggleDarkMode}
+          darkMode={darkMode}
+          isSignedIn={Boolean(user)}
+          isAdmin={isAdmin}
+        />
+
+        {inspectPart && (
+          <PartDetailModal
+            part={inspectPart}
+            onClose={() => setInspectPart(null)}
+            onOpenRfq={(p) => setRfqPart(p)}
+            onOpenSurplusRequest={(part, offer) => setSurplusTarget({ part, offer })}
+          />
+        )}
+
+        {rfqPart && (
+          <CreateRfqModal
+            part={rfqPart}
+            onClose={() => setRfqPart(null)}
+            onOpenAlertCenter={handleOpenUrgentAlerts}
+          />
+        )}
+
+        {surplusTarget && (
+          <SurplusRequestModal
+            part={surplusTarget.part}
+            offer={surplusTarget.offer}
+            onClose={() => setSurplusTarget(null)}
+          />
+        )}
+
+        {toasts.length > 0 && (
+          <div className="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm w-full pointer-events-none">
+            <AnimatePresence>
+              {toasts.map((t) => (
+                <motion.div
+                  key={t.id}
+                  initial={prefersReduced ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={prefersReduced ? undefined : { opacity: 0, y: 6 }}
+                  className="pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-md bg-[#09090B] dark:bg-[#F4F4F2] text-[#F4F4F2] dark:text-[#09090B] text-xs font-medium shadow-lg border border-[#F4F4F2]/10"
+                >
+                  <span>{t.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => dismissToast(t.id)}
+                    aria-label="Dismiss notification"
+                    className="opacity-70 hover:opacity-100 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  /* ==================== APPLICATION SHELL (DISCOVER / OPERATE / GOVERN) ==================== */
   return (
-    <div className="min-h-screen flex bg-[#F4F6F5] dark:bg-[#0A0C0D] text-[#111415] dark:text-[#F8FAFC]">
-      {/* Desktop Persistent White Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-[236px] shrink-0 sticky top-0 h-screen border-r border-slate-200/75 dark:border-slate-800/90">
+    <div className="min-h-screen flex bg-[#F4F4F2] dark:bg-[#09090B] text-[#09090B] dark:text-[#F4F4F2]">
+      {/* Desktop Persistent Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-[248px] shrink-0 sticky top-0 h-screen border-r border-[#09090B]/10 dark:border-[#F4F4F2]/10">
         {renderSidebarContent()}
       </aside>
 
@@ -416,16 +585,16 @@ function IndiqShell() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-50 lg:hidden flex bg-black/45 backdrop-blur-[2px]"
+            className="fixed inset-0 z-50 lg:hidden flex bg-[#09090B]/55"
             onClick={() => setMobileRailOpen(false)}
           >
             <motion.aside
-              initial={prefersReduced ? false : { x: -250 }}
+              initial={prefersReduced ? false : { x: -260 }}
               animate={{ x: 0 }}
-              exit={prefersReduced ? undefined : { x: -250 }}
+              exit={prefersReduced ? undefined : { x: -260 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="w-[252px] max-w-[85vw] h-full bg-white dark:bg-[#111415] shadow-2xl"
+              className="w-[260px] max-w-[85vw] h-full bg-white dark:bg-[#0D0D10] shadow-2xl"
             >
               {renderSidebarContent()}
             </motion.aside>
@@ -433,17 +602,16 @@ function IndiqShell() {
         )}
       </AnimatePresence>
 
-      {/* Right Main Canvas (Top Utility Bar + Active View) */}
+      {/* Right Main Canvas */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Signature Floating-Style Top Utility Bar */}
-        <header className="sticky top-0 z-30 h-[72px] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 bg-[#F4F6F5]/90 dark:bg-[#0A0C0D]/90 backdrop-blur-md">
-          {/* Left: Mobile Sidebar Trigger + Rounded Search Bar with Lime Shortcut */}
+        {/* Disciplined Top Utility Bar */}
+        <header className="sticky top-0 z-30 h-[64px] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 bg-[#F4F4F2]/92 dark:bg-[#09090B]/92 backdrop-blur-md">
           <div className="flex items-center gap-3 flex-1 max-w-md min-w-0">
             <button
               type="button"
               onClick={() => setMobileRailOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden inline-flex items-center justify-center w-10 h-10 rounded-full bg-white dark:bg-[#14181A] border border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-200 shrink-0 cursor-pointer"
+              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-md bg-white dark:bg-[#111114] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 text-[#09090B] dark:text-[#F4F4F2] shrink-0 cursor-pointer"
             >
               <Menu className="w-4 h-4" />
             </button>
@@ -451,94 +619,63 @@ function IndiqShell() {
             <button
               type="button"
               onClick={() => setCommandOpen(true)}
-              className="flex-1 min-w-0 h-11 pl-4 pr-1.5 rounded-full bg-white dark:bg-[#14181A] border border-slate-200/75 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 flex items-center justify-between gap-3 text-left transition-colors shadow-[0_1px_2px_rgba(0,0,0,0.03)] cursor-pointer"
+              className="flex-1 min-w-0 h-9 px-3 rounded-md bg-white dark:bg-[#111114] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 hover:border-[#09090B]/35 dark:hover:border-[#B8F34A]/50 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer"
             >
-              <span className="inline-flex items-center gap-2.5 text-sm text-slate-400 truncate">
-                <Search className="w-4 h-4 shrink-0" />
-                <span className="truncate">Search parts, 36 districts...</span>
+              <span className="inline-flex items-center gap-2 text-xs text-zinc-500 dark:text-[#A1A1AA] truncate">
+                <Search className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Search parts, 36 districts, or commands...</span>
               </span>
-              <span className="hidden sm:inline-flex items-center px-3 py-1.5 rounded-full bg-[#E6FD9A] dark:bg-[#243414] text-[#111415] dark:text-[#C5FA4B] font-mono text-[11px] font-semibold whitespace-nowrap shrink-0">
-                ⌘ + K
+              <span className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-[#09090B]/12 dark:border-[#F4F4F2]/14 font-mono text-[10px] text-zinc-500 dark:text-[#A1A1AA] shrink-0">
+                <Command className="w-2.5 h-2.5" />K
               </span>
             </button>
           </div>
 
-          {/* Right: Electric-Lime Theme Toggle + Urgent Alerts Bell + Profile */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            {/* Tactile Theme Switch Capsule */}
-            <div
-              role="group"
-              aria-label="Theme selector"
-              className="inline-flex items-center p-1 rounded-full bg-white dark:bg-[#14181A] border border-slate-200/75 dark:border-slate-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              aria-label={darkMode ? 'Switch to light appearance' : 'Switch to dark appearance'}
+              className="w-9 h-9 rounded-md bg-white dark:bg-[#111114] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 flex items-center justify-center text-[#09090B] dark:text-[#F4F4F2] hover:border-[#09090B]/35 dark:hover:border-[#B8F34A]/50 transition-colors cursor-pointer"
             >
-              <button
-                type="button"
-                onClick={() => {
-                  if (!darkMode) toggleDarkMode();
-                }}
-                aria-label="Switch to dark mode"
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                  darkMode
-                    ? 'bg-[#B8F92E] text-[#111415]'
-                    : 'text-slate-500 hover:text-[#111415]'
-                }`}
-              >
-                <Moon className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (darkMode) toggleDarkMode();
-                }}
-                aria-label="Switch to light mode"
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
-                  !darkMode
-                    ? 'bg-[#B8F92E] text-[#111415]'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Sun className="w-4 h-4" />
-              </button>
-            </div>
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
 
-            {/* Functional Urgent Alerts Shortcut */}
             <button
               type="button"
               onClick={() => navigate('alerts')}
               aria-label="Open Urgent Downtime Alerts"
-              className={`w-10 h-10 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+              className={`w-9 h-9 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
                 view === 'alerts'
-                  ? 'bg-[#111415] dark:bg-[#B8F92E] border-[#111415] dark:border-[#B8F92E] text-white dark:text-[#111415]'
-                  : 'bg-white dark:bg-[#14181A] border-slate-200/75 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-700'
+                  ? 'bg-[#09090B] dark:bg-[#B8F34A] border-[#09090B] dark:border-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B]'
+                  : 'bg-white dark:bg-[#111114] border-[#09090B]/12 dark:border-[#F4F4F2]/12 text-[#09090B] dark:text-[#F4F4F2] hover:border-[#09090B]/35 dark:hover:border-[#B8F34A]/50'
               }`}
             >
               <Bell className="w-4 h-4" />
             </button>
 
-            {/* User Profile Pill */}
             <button
               type="button"
               onClick={() => navigate(user ? 'workspace' : 'auth')}
-              className="hidden sm:inline-flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-full bg-white dark:bg-[#14181A] border border-slate-200/75 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-colors cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-2.5 pl-1.5 pr-3 py-1 rounded-md bg-white dark:bg-[#111114] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 hover:border-[#09090B]/35 dark:hover:border-[#B8F34A]/50 transition-colors cursor-pointer"
             >
-              <span className="w-8 h-8 rounded-full bg-[#111415] dark:bg-[#243414] text-white dark:text-[#C5FA4B] text-xs font-bold flex items-center justify-center shrink-0">
+              <span className="w-7 h-7 rounded-[4px] bg-[#09090B] dark:bg-[#18181B] text-[#B8F34A] font-mono text-[11px] font-semibold flex items-center justify-center shrink-0">
                 {initials || 'IN'}
               </span>
               <span className="text-left leading-tight max-w-[130px] truncate">
-                <span className="block text-xs font-semibold text-[#111415] dark:text-white truncate">
+                <span className="block text-xs font-semibold text-[#09090B] dark:text-[#F4F4F2] truncate">
                   {displayName}
                 </span>
-                <span className="block text-[10px] text-slate-400 truncate">
+                <span className="block text-[10px] font-mono text-zinc-500 dark:text-[#A1A1AA] truncate">
                   {displayHandle}
                 </span>
               </span>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             </button>
           </div>
         </header>
 
         {/* Active Viewport Content */}
-        <main className="flex-1 min-w-0 pb-10">
+        <main className="flex-1 min-w-0 pb-12">
           <AnimatePresence mode="wait">
             <motion.div
               key={view}
@@ -552,15 +689,6 @@ function IndiqShell() {
                   onNavigate={(v) => navigate(v)}
                   onOpenDistrict={handleOpenDistrict}
                   onSearchPart={handleHeroSearch}
-                />
-              )}
-
-              {view === 'landing' && (
-                <PublicLanding
-                  onSearch={handleHeroSearch}
-                  onNavigate={(v) => navigate(v)}
-                  onOpenDistrict={handleOpenDistrict}
-                  onOpenCommandPalette={() => setCommandOpen(true)}
                 />
               )}
 
@@ -609,7 +737,7 @@ function IndiqShell() {
               )}
 
               {view === 'districts' && (
-                <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-4">
+                <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-6">
                   <DistrictIntelligenceDashboard
                     readOnlyPublic={!isAdmin}
                     initialDistrictId={focusedDistrictId}
@@ -628,24 +756,30 @@ function IndiqShell() {
               )}
 
               {view === 'workspace' && (
-                <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-4 space-y-4">
-                  {/* Mobile Role Switcher */}
-                  <div className="lg:hidden flex items-center p-2 rounded-2xl bg-white dark:bg-[#131718] border border-slate-200/80 dark:border-slate-800">
-                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#0A0C0D] text-xs font-semibold flex-1">
-                      {(['buyer', 'supplier', 'admin'] as const).map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          onClick={() => setActiveRole(r)}
-                          className={`py-1.5 rounded-lg capitalize cursor-pointer ${
-                            activeRole === r
-                              ? 'bg-[#111415] dark:bg-[#B8F92E] text-white dark:text-[#111415]'
-                              : 'text-slate-500 dark:text-slate-400'
-                          }`}
-                        >
-                          {r}
-                        </button>
-                      ))}
+                <div className="max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-4">
+                  {/* Mobile Role Switcher (Strict RBAC: Admin tab only visible to verified admins) */}
+                  <div className="lg:hidden flex items-center p-1.5 rounded-lg bg-white dark:bg-[#111114] border border-[#09090B]/12 dark:border-[#F4F4F2]/12">
+                    <div
+                      className={`grid ${
+                        isAdmin ? 'grid-cols-3' : 'grid-cols-2'
+                      } gap-1 flex-1 text-xs font-mono`}
+                    >
+                      {(isAdmin ? (['buyer', 'supplier', 'admin'] as const) : (['buyer', 'supplier'] as const)).map(
+                        (r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => setActiveRole(r)}
+                            className={`py-1.5 rounded-md capitalize cursor-pointer ${
+                              activeRole === r
+                                ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold'
+                                : 'text-zinc-500 dark:text-[#A1A1AA]'
+                            }`}
+                          >
+                            {r}
+                          </button>
+                        )
+                      )}
                     </div>
                   </div>
 
@@ -661,13 +795,7 @@ function IndiqShell() {
                   {activeRole === 'supplier' && (
                     <SupplierDashboard activeTab={supplierTab} onChangeTab={setSupplierTab} />
                   )}
-                  {activeRole === 'admin' && <AdminDashboard activeTab={adminTab} />}
-                  {activeRole === 'admin' && !isAdmin && (
-                    <div className="mt-4 text-xs text-slate-500">
-                      Switch to Buyer or Supplier roles in the sidebar to test procurement and
-                      inventory workflows.
-                    </div>
-                  )}
+                  {activeRole === 'admin' && isAdmin && <AdminDashboard activeTab={adminTab} />}
                 </div>
               )}
             </motion.div>
@@ -682,9 +810,11 @@ function IndiqShell() {
         onNavigate={(v) => navigate(v)}
         onOpenDistrict={handleOpenDistrict}
         onSearchPart={handleHeroSearch}
+        onOpenGovernance={openGovernanceTab}
         onToggleDarkMode={toggleDarkMode}
         darkMode={darkMode}
         isSignedIn={Boolean(user)}
+        isAdmin={isAdmin}
       />
 
       {/* Global Interactive Modals */}
@@ -724,12 +854,13 @@ function IndiqShell() {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={prefersReduced ? undefined : { opacity: 0, y: 6, scale: 0.98 }}
                 transition={{ duration: 0.18 }}
-                className="pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#111415] dark:bg-white text-white dark:text-[#111415] text-xs font-medium shadow-lg"
+                className="pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-md bg-[#09090B] dark:bg-[#F4F4F2] text-[#F4F4F2] dark:text-[#09090B] text-xs font-medium shadow-lg border border-[#F4F4F2]/12"
               >
                 <span>{t.text}</span>
                 <button
                   type="button"
                   onClick={() => dismissToast(t.id)}
+                  aria-label="Dismiss notification"
                   className="opacity-70 hover:opacity-100 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />

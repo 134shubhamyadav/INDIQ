@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
+import { Layers, RotateCcw } from 'lucide-react';
 import { MAHARASHTRA_DISTRICTS, MAHARASHTRA_INDUSTRIAL_AREAS } from '../data/maharashtraAreas';
 import {
   ensureMapLibreWorkerReady,
@@ -28,12 +29,75 @@ interface HoveredRegion {
 
 const ACTIVE_INDIQ_DISTRICTS = new Set(MAHARASHTRA_DISTRICTS);
 
+/**
+ * Verified Maharashtra freight & industrial corridor centerlines connecting major MIDC belts.
+ */
+const MAHARASHTRA_CORRIDORS_GEOJSON: GeoJSON.FeatureCollection = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: { name: 'Mumbai–Pune–Kolhapur Industrial Axis' },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [72.88, 19.08],
+          [73.11, 19.06],
+          [73.85, 18.76],
+          [74.0, 17.69],
+          [74.28, 16.73],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { name: 'Thane–Nashik–Sambhajinagar–Nagpur Industrial Corridor' },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [73.06, 19.29],
+          [73.73, 20.0],
+          [75.23, 19.83],
+          [75.88, 19.84],
+          [77.75, 20.93],
+          [78.99, 20.92],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { name: 'Pune–Ahilyanagar–Nashik Manufacturing Triangle' },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [73.85, 18.76],
+          [74.73, 19.14],
+          [73.73, 20.0],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { name: 'Pune–Ranjangaon–Solapur Corridor' },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [73.85, 18.76],
+          [74.26, 18.75],
+          [75.84, 17.73],
+        ],
+      },
+    },
+  ],
+};
+
 function buildIndiaMapStyle(
   darkMode: boolean,
   bundle: IndiaBoundaryBundle,
   options: {
     showStateBorders: boolean;
     showDistrictBorders: boolean;
+    showCorridors: boolean;
     showLabels: boolean;
     selectedDistrict: string;
   }
@@ -85,6 +149,10 @@ function buildIndiaMapStyle(
         type: 'geojson',
         data: bundle.maharashtraDistrictBorders as GeoJSON.GeoJSON,
       },
+      'mh-corridors': {
+        type: 'geojson',
+        data: MAHARASHTRA_CORRIDORS_GEOJSON,
+      },
       'india-state-borders': {
         type: 'geojson',
         data: bundle.internalStateBorders as GeoJSON.GeoJSON,
@@ -107,7 +175,7 @@ function buildIndiaMapStyle(
         id: 'ocean-bg',
         type: 'background',
         paint: {
-          'background-color': darkMode ? '#071324' : '#DCEBF7',
+          'background-color': darkMode ? '#09090B' : '#EAEAE5',
         },
       },
       {
@@ -117,10 +185,11 @@ function buildIndiaMapStyle(
         minzoom: 0,
         maxzoom: 19,
         paint: {
-          'raster-opacity': darkMode ? 0.78 : 0.88,
+          'raster-opacity': darkMode ? 0.62 : 0.85,
+          'raster-saturation': -0.85,
         },
       },
-      // India 36 States & UTs land fill (high opacity at country/state zoom cleanly masks foreign lines; fades at street zoom)
+      // India 36 States & UTs land fill (monochrome Obsidian/Ivory with subtle Maharashtra emphasis)
       {
         id: 'india-states-fill',
         type: 'fill',
@@ -129,8 +198,8 @@ function buildIndiaMapStyle(
           'fill-color': [
             'case',
             ['==', ['get', 'isMaharashtra'], true],
-            darkMode ? '#16325C' : '#DBEAFE',
-            darkMode ? '#0F1D35' : '#F8FAFC',
+            darkMode ? '#18181B' : '#FFFFFF',
+            darkMode ? '#101013' : '#F4F4F2',
           ],
           'fill-opacity': [
             'interpolate',
@@ -143,7 +212,7 @@ function buildIndiaMapStyle(
             8.8,
             0.35,
             10.8,
-            0.16,
+            0.14,
           ],
         },
       },
@@ -153,11 +222,11 @@ function buildIndiaMapStyle(
         type: 'fill',
         source: 'india-districts',
         paint: {
-          'fill-color': darkMode ? '#38BDF8' : '#0284C7',
+          'fill-color': darkMode ? '#B8F34A' : '#09090B',
           'fill-opacity': [
             'case',
             ['boolean', ['feature-state', 'hover'], false],
-            0.24,
+            darkMode ? 0.16 : 0.08,
             0,
           ],
         },
@@ -169,8 +238,8 @@ function buildIndiaMapStyle(
         source: 'india-districts',
         filter: selectedFilter,
         paint: {
-          'fill-color': darkMode ? '#38BDF8' : '#0284C7',
-          'fill-opacity': 0.25,
+          'fill-color': '#B8F34A',
+          'fill-opacity': darkMode ? 0.24 : 0.32,
         },
       },
       // All 726 Indian District borders
@@ -182,9 +251,9 @@ function buildIndiaMapStyle(
           visibility: options.showDistrictBorders ? 'visible' : 'none',
         },
         paint: {
-          'line-color': darkMode ? '#334155' : '#94A3B8',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 3.5, 0.45, 7, 0.9, 10, 1.3],
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.65, 6, 0.85],
+          'line-color': darkMode ? '#27272A' : '#D4D4D8',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 3.5, 0.45, 7, 0.85, 10, 1.25],
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 3.5, 0.6, 6, 0.85],
         },
       },
       // Maharashtra District borders emphasized
@@ -196,9 +265,41 @@ function buildIndiaMapStyle(
           visibility: options.showDistrictBorders ? 'visible' : 'none',
         },
         paint: {
-          'line-color': darkMode ? '#38BDF8' : '#0284C7',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.0, 8, 1.6, 11, 2.1],
-          'line-opacity': 0.85,
+          'line-color': darkMode ? '#52525B' : '#71717A',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.9, 8, 1.4, 11, 1.9],
+          'line-opacity': 0.9,
+        },
+      },
+      // Maharashtra Industrial Corridors Layer (Signal Lime / Olive dashed freight axes)
+      {
+        id: 'mh-corridors-casing',
+        type: 'line',
+        source: 'mh-corridors',
+        layout: {
+          visibility: options.showCorridors ? 'visible' : 'none',
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': darkMode ? '#09090B' : '#FFFFFF',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 5, 3.6, 9, 5.0],
+          'line-opacity': 0.7,
+        },
+      },
+      {
+        id: 'mh-corridors-line',
+        type: 'line',
+        source: 'mh-corridors',
+        layout: {
+          visibility: options.showCorridors ? 'visible' : 'none',
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': darkMode ? '#B8F34A' : '#4D7C0F',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1.8, 9, 2.6],
+          'line-dasharray': [2.5, 2],
+          'line-opacity': 0.92,
         },
       },
       // All 36 State & UT internal borders
@@ -210,19 +311,19 @@ function buildIndiaMapStyle(
           visibility: options.showStateBorders ? 'visible' : 'none',
         },
         paint: {
-          'line-color': darkMode ? '#94A3B8' : '#334155',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 3.2, 1.15, 6, 1.75, 9, 2.25],
-          'line-opacity': 0.95,
+          'line-color': darkMode ? '#52525B' : '#52525B',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 3.2, 1.0, 6, 1.6, 9, 2.0],
+          'line-opacity': 0.9,
         },
       },
-      // Official India National Outer International Boundary (halo + crisp bold line)
+      // Official India National Outer International Boundary
       {
         id: 'india-national-halo',
         type: 'line',
         source: 'india-national-border',
         paint: {
-          'line-color': darkMode ? '#020617' : '#FFFFFF',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 3.2, 4.2, 7, 5.4],
+          'line-color': darkMode ? '#09090B' : '#FFFFFF',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 3.2, 4.0, 7, 5.0],
           'line-opacity': 0.85,
         },
       },
@@ -231,12 +332,12 @@ function buildIndiaMapStyle(
         type: 'line',
         source: 'india-national-border',
         paint: {
-          'line-color': darkMode ? '#38BDF8' : '#0F2C59',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 3.2, 2.2, 7, 3.0],
-          'line-opacity': 1,
+          'line-color': darkMode ? '#F4F4F2' : '#09090B',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 3.2, 1.9, 7, 2.7],
+          'line-opacity': 0.95,
         },
       },
-      // District Name Labels (726 districts, shown on zoom >= 6.0)
+      // District Name Labels
       {
         id: 'india-district-labels',
         type: 'symbol',
@@ -246,7 +347,7 @@ function buildIndiaMapStyle(
           visibility: options.showLabels && options.showDistrictBorders ? 'visible' : 'none',
           'text-field': ['get', 'name'],
           'text-font': ['Noto Sans Regular'],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 6.0, 9.5, 9.5, 12],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 6.0, 9.5, 9.5, 11.5],
           'text-max-width': 8,
           'text-allow-overlap': false,
         },
@@ -254,14 +355,14 @@ function buildIndiaMapStyle(
           'text-color': [
             'case',
             ['==', ['get', 'isMaharashtra'], true],
-            darkMode ? '#BAE6FD' : '#0C4A6E',
-            darkMode ? '#94A3B8' : '#475569',
+            darkMode ? '#F4F4F2' : '#09090B',
+            darkMode ? '#71717A' : '#71717A',
           ],
-          'text-halo-color': darkMode ? '#071324' : '#FFFFFF',
+          'text-halo-color': darkMode ? '#09090B' : '#FFFFFF',
           'text-halo-width': 1.4,
         },
       },
-      // State & UT Name Labels (36 states & UTs)
+      // State & UT Name Labels
       {
         id: 'india-state-labels',
         type: 'symbol',
@@ -279,9 +380,9 @@ function buildIndiaMapStyle(
             3.2,
             ['case', ['==', ['get', 'isMaharashtra'], true], 11, 8.5],
             6.5,
-            ['case', ['==', ['get', 'isMaharashtra'], true], 14, 11],
+            ['case', ['==', ['get', 'isMaharashtra'], true], 13.5, 10.5],
           ],
-          'text-letter-spacing': 0.05,
+          'text-letter-spacing': 0.08,
           'text-max-width': 9,
           'text-allow-overlap': false,
         },
@@ -289,10 +390,10 @@ function buildIndiaMapStyle(
           'text-color': [
             'case',
             ['==', ['get', 'isMaharashtra'], true],
-            darkMode ? '#38BDF8' : '#0F2C59',
-            darkMode ? '#CBD5E1' : '#1E293B',
+            darkMode ? '#B8F34A' : '#09090B',
+            darkMode ? '#A1A1AA' : '#52525B',
           ],
-          'text-halo-color': darkMode ? '#071324' : '#FFFFFF',
+          'text-halo-color': darkMode ? '#09090B' : '#FFFFFF',
           'text-halo-width': 1.6,
         },
       },
@@ -306,7 +407,7 @@ export function SupplierMap({
   darkMode,
   onSelectSupplier,
   onSelectDistrict,
-  heightClass = 'h-[460px] sm:h-[520px]',
+  heightClass = 'h-[440px] sm:h-[520px]',
 }: SupplierMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -316,37 +417,44 @@ export function SupplierMap({
 
   const [bundle, setBundle] = useState<IndiaBoundaryBundle | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [showStateBorders, setShowStateBorders] = useState(true);
   const [showDistrictBorders, setShowDistrictBorders] = useState(true);
+  const [showCorridors, setShowCorridors] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
+  const [mobileLayersOpen, setMobileLayersOpen] = useState(false);
   const [activePreset, setActivePreset] = useState<MapScopePreset>('maharashtra');
   const [hoveredRegion, setHoveredRegion] = useState<HoveredRegion | null>(null);
   const [mapReady, setMapReady] = useState(false);
 
-  // Step 1: Load local India TopoJSON AND register in-memory MapLibre Blob worker before Map creation
+  // Step 1: Load local India TopoJSON AND register in-memory MapLibre Blob worker
   useEffect(() => {
     let cancelled = false;
+    setLoadError(null);
     Promise.all([loadIndiaAdminBoundaries(), ensureMapLibreWorkerReady()])
       .then(([data]) => {
         if (!cancelled) setBundle(data);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : 'Unable to initialize India boundary map');
+          setLoadError(
+            err instanceof Error ? err.message : 'Unable to initialize Maharashtra boundary map'
+          );
         }
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadNonce]);
 
-  // Step 2: Initialize MapLibre GL JS with all India boundary layers baked directly into the style
+  // Step 2: Initialize MapLibre GL JS
   useEffect(() => {
     if (!containerRef.current || !bundle) return;
 
     const initialStyle = buildIndiaMapStyle(darkMode, bundle, {
       showStateBorders,
       showDistrictBorders,
+      showCorridors,
       showLabels,
       selectedDistrict,
     });
@@ -423,7 +531,7 @@ export function SupplierMap({
     };
   }, [bundle]);
 
-  // Step 3: Update style atomically on dark/light theme change (all India layers included)
+  // Step 3: Update style atomically on dark/light theme change
   const prevDarkRef = useRef(darkMode);
   useEffect(() => {
     if (prevDarkRef.current === darkMode) return;
@@ -434,48 +542,32 @@ export function SupplierMap({
       buildIndiaMapStyle(darkMode, bundle, {
         showStateBorders,
         showDistrictBorders,
+        showCorridors,
         showLabels,
         selectedDistrict,
       })
     );
-  }, [darkMode, bundle, showStateBorders, showDistrictBorders, showLabels, selectedDistrict]);
+  }, [darkMode, bundle, showStateBorders, showDistrictBorders, showCorridors, showLabels, selectedDistrict]);
 
-  // Step 4: Toggle State/District border & label visibility + selected district highlight
+  // Step 4: Toggle State/District/Corridor/Label visibility + selected district highlight
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
 
-    if (map.getLayer('india-states-line')) {
-      map.setLayoutProperty(
-        'india-states-line',
-        'visibility',
-        showStateBorders ? 'visible' : 'none'
-      );
-    }
-    if (map.getLayer('india-districts-line')) {
-      map.setLayoutProperty(
-        'india-districts-line',
-        'visibility',
-        showDistrictBorders ? 'visible' : 'none'
-      );
-    }
-    if (map.getLayer('mh-districts-line')) {
-      map.setLayoutProperty(
-        'mh-districts-line',
-        'visibility',
-        showDistrictBorders ? 'visible' : 'none'
-      );
-    }
-    if (map.getLayer('india-state-labels')) {
-      map.setLayoutProperty('india-state-labels', 'visibility', showLabels ? 'visible' : 'none');
-    }
-    if (map.getLayer('india-district-labels')) {
-      map.setLayoutProperty(
-        'india-district-labels',
-        'visibility',
-        showLabels && showDistrictBorders ? 'visible' : 'none'
-      );
-    }
+    const setVis = (id: string, visible: boolean) => {
+      if (map.getLayer(id)) {
+        map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+      }
+    };
+
+    setVis('india-states-line', showStateBorders);
+    setVis('india-districts-line', showDistrictBorders);
+    setVis('mh-districts-line', showDistrictBorders);
+    setVis('mh-corridors-casing', showCorridors);
+    setVis('mh-corridors-line', showCorridors);
+    setVis('india-state-labels', showLabels);
+    setVis('india-district-labels', showLabels && showDistrictBorders);
+
     if (map.getLayer('india-district-selected-fill')) {
       const highlightKey = selectedDistrict === 'Navi Mumbai' ? 'Thane' : selectedDistrict;
       map.setFilter(
@@ -489,9 +581,9 @@ export function SupplierMap({
           : ['==', ['get', 'indiqDistrict'], '___NONE___']
       );
     }
-  }, [showStateBorders, showDistrictBorders, showLabels, selectedDistrict, mapReady]);
+  }, [showStateBorders, showDistrictBorders, showCorridors, showLabels, selectedDistrict, mapReady]);
 
-  // Step 5: Plot MIDC anchors + suppliers & handle district camera zoom
+  // Step 5: Plot MIDC anchors + supplier pins (with clear DEMO vs verified styling) & handle district camera zoom
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !bundle) return;
@@ -499,20 +591,43 @@ export function SupplierMap({
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
+    // Verified MIDC zone anchors
     for (const area of MAHARASHTRA_INDUSTRIAL_AREAS) {
       if (selectedDistrict !== 'All' && area.district !== selectedDistrict) continue;
       const el = document.createElement('div');
-      el.className =
-        'w-2 h-2 rounded-full bg-slate-700/90 border border-white shadow-xs cursor-pointer';
+      el.style.width = '7px';
+      el.style.height = '7px';
+      el.style.borderRadius = '9999px';
+      el.style.backgroundColor = darkMode ? '#A1A1AA' : '#52525B';
+      el.style.border = `1.5px solid ${darkMode ? '#09090B' : '#FFFFFF'}`;
+      el.style.cursor = 'pointer';
       el.title = `${area.name} (${area.district})`;
 
-      const popup = new maplibregl.Popup({ offset: 12, closeButton: false }).setHTML(
-        `<div style="font-family: 'Public Sans', sans-serif; font-size: 12px; line-height: 1.4;">
-          <div style="font-weight: 700;">${area.name}</div>
-          <div style="opacity: 0.8;">${area.city}, ${area.district}${area.corridorLabel ? ` · ${area.corridorLabel}` : ''}</div>
-          <div style="margin-top: 4px; font-size: 11px; opacity: 0.75;">${area.primarySectors.join(' · ')}</div>
-        </div>`
-      );
+      const popupNode = document.createElement('div');
+      popupNode.style.fontFamily = "'Plus Jakarta Sans', sans-serif";
+      popupNode.style.fontSize = '12px';
+      popupNode.style.lineHeight = '1.45';
+
+      const nameEl = document.createElement('div');
+      nameEl.style.fontWeight = '600';
+      nameEl.textContent = area.name;
+      popupNode.appendChild(nameEl);
+
+      const subEl = document.createElement('div');
+      subEl.style.opacity = '0.78';
+      subEl.style.fontSize = '11px';
+      subEl.textContent = `${area.city}, ${area.district}${area.corridorLabel ? ` · ${area.corridorLabel}` : ''}`;
+      popupNode.appendChild(subEl);
+
+      const sectorsEl = document.createElement('div');
+      sectorsEl.style.marginTop = '4px';
+      sectorsEl.style.fontSize = '11px';
+      sectorsEl.style.fontFamily = "'JetBrains Mono', monospace";
+      sectorsEl.style.opacity = '0.8';
+      sectorsEl.textContent = area.primarySectors.join(' · ');
+      popupNode.appendChild(sectorsEl);
+
+      const popup = new maplibregl.Popup({ offset: 12, closeButton: false }).setDOMContent(popupNode);
 
       const marker = new maplibregl.Marker({ element: el })
         .setLngLat([area.lng, area.lat])
@@ -521,38 +636,73 @@ export function SupplierMap({
       markersRef.current.push(marker);
     }
 
+    // Supplier & participating factory markers
     for (const sup of suppliers) {
       const isFactory = sup.entityType === 'participating_factory';
       const el = document.createElement('button');
       el.type = 'button';
-      el.setAttribute('aria-label', sup.businessName);
-      el.style.width = isFactory ? '14px' : '12px';
-      el.style.height = isFactory ? '14px' : '12px';
-      el.style.borderRadius = isFactory ? '3px' : '9999px';
-      el.style.backgroundColor = isFactory ? '#D97706' : '#0284C7';
-      el.style.border = '2px solid #FFFFFF';
-      el.style.boxShadow = '0 1px 4px rgba(15, 23, 42, 0.35)';
+      el.setAttribute('aria-label', `${sup.businessName}${sup.isDemo ? ' (Demo record)' : ''}`);
+      el.style.width = isFactory ? '13px' : '12px';
+      el.style.height = isFactory ? '13px' : '12px';
+      el.style.borderRadius = isFactory ? '2px' : '9999px';
+      if (isFactory) {
+        el.style.backgroundColor = '#F59E0B';
+      } else if (sup.isDemo) {
+        el.style.backgroundColor = darkMode ? '#F4F4F2' : '#09090B';
+      } else {
+        el.style.backgroundColor = '#B8F34A';
+      }
+      el.style.border = `2px solid ${sup.isDemo ? '#F59E0B' : '#09090B'}`;
+      el.style.boxShadow = '0 1px 4px rgba(9, 9, 11, 0.4)';
       el.style.cursor = 'pointer';
 
       const popupNode = document.createElement('div');
-      popupNode.style.fontFamily = "'Public Sans', sans-serif";
+      popupNode.style.fontFamily = "'Plus Jakarta Sans', sans-serif";
       popupNode.style.fontSize = '12px';
-      popupNode.style.minWidth = '200px';
+      popupNode.style.minWidth = '210px';
+
+      const headerRow = document.createElement('div');
+      headerRow.style.display = 'flex';
+      headerRow.style.alignItems = 'center';
+      headerRow.style.justifyContent = 'space-between';
+      headerRow.style.gap = '6px';
+      headerRow.style.marginBottom = '3px';
 
       const title = document.createElement('div');
-      title.style.fontWeight = '700';
-      title.style.marginBottom = '2px';
+      title.style.fontWeight = '600';
       title.textContent = sup.businessName;
-      popupNode.appendChild(title);
+      headerRow.appendChild(title);
+
+      const tag = document.createElement('span');
+      tag.style.fontFamily = "'JetBrains Mono', monospace";
+      tag.style.fontSize = '10px';
+      tag.style.padding = '1px 5px';
+      tag.style.borderRadius = '3px';
+      tag.style.whiteSpace = 'nowrap';
+      if (sup.isDemo) {
+        tag.textContent = 'DEMO';
+        tag.style.backgroundColor = 'rgba(245, 158, 11, 0.18)';
+        tag.style.color = '#D97706';
+        tag.style.border = '1px solid rgba(245, 158, 11, 0.45)';
+      } else {
+        tag.textContent = `L${sup.verificationLevel}`;
+        tag.style.backgroundColor = 'rgba(184, 243, 74, 0.22)';
+        tag.style.color = darkMode ? '#B8F34A' : '#365314';
+        tag.style.border = '1px solid rgba(101, 163, 13, 0.4)';
+      }
+      headerRow.appendChild(tag);
+      popupNode.appendChild(headerRow);
 
       const meta = document.createElement('div');
       meta.style.opacity = '0.8';
+      meta.style.fontSize = '11px';
       meta.style.marginBottom = '6px';
-      meta.textContent = `${sup.industrialAreaName}, ${sup.district}${sup.corridorLabel ? ` · ${sup.corridorLabel}` : ''} · Level ${sup.verificationLevel}${sup.isDemo ? ' · DEMO' : ''}`;
+      meta.textContent = `${sup.industrialAreaName}, ${sup.district}${sup.corridorLabel ? ` · ${sup.corridorLabel}` : ''}`;
       popupNode.appendChild(meta);
 
       const cats = document.createElement('div');
       cats.style.fontSize = '11px';
+      cats.style.fontFamily = "'JetBrains Mono', monospace";
       cats.style.opacity = '0.85';
       cats.style.marginBottom = '8px';
       cats.textContent = sup.categoriesSupplied.slice(0, 3).join(' · ');
@@ -561,10 +711,12 @@ export function SupplierMap({
       if (onSelectSupplier) {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.textContent = 'Inspect Profile →';
+        btn.textContent = 'Inspect Supplier Profile →';
         btn.style.fontSize = '11px';
         btn.style.fontWeight = '600';
-        btn.style.color = '#0284C7';
+        btn.style.fontFamily = "'JetBrains Mono', monospace";
+        btn.style.color = darkMode ? '#B8F34A' : '#09090B';
+        btn.style.textDecoration = 'underline';
         btn.style.cursor = 'pointer';
         btn.onclick = () => onSelectSupplier(sup);
         popupNode.appendChild(btn);
@@ -585,14 +737,14 @@ export function SupplierMap({
         const avgLat = areas.reduce((acc, a) => acc + a.lat, 0) / areas.length;
         const avgLng = areas.reduce((acc, a) => acc + a.lng, 0) / areas.length;
         const latSpan = Math.max(...areas.map((a) => a.lat)) - Math.min(...areas.map((a) => a.lat));
-        const zoom = latSpan > 0.6 ? 8.4 : latSpan > 0.2 ? 9.9 : 10.5;
+        const zoom = latSpan > 0.6 ? 8.4 : latSpan > 0.2 ? 9.8 : 10.4;
         setActivePreset('maharashtra');
         map.flyTo({ center: [avgLng, avgLat], zoom, duration: 750 });
       }
     } else if (activePreset === 'maharashtra') {
       map.flyTo({ center: [76.2, 19.35], zoom: 5.8, duration: 750 });
     }
-  }, [suppliers, selectedDistrict, onSelectSupplier, bundle]);
+  }, [suppliers, selectedDistrict, onSelectSupplier, bundle, darkMode]);
 
   const flyToPreset = (preset: MapScopePreset) => {
     setActivePreset(preset);
@@ -604,152 +756,172 @@ export function SupplierMap({
           [68.0, 6.5],
           [97.5, 37.2],
         ],
-        { padding: 24, duration: 800 }
+        { padding: 24, duration: 750 }
       );
     } else if (preset === 'mmr') {
-      map.flyTo({ center: [72.98, 19.12], zoom: 9.6, duration: 800 });
+      map.flyTo({ center: [72.98, 19.12], zoom: 9.6, duration: 750 });
     } else {
       map.fitBounds(
         [
           [72.55, 15.6],
           [80.95, 22.1],
         ],
-        { padding: 24, duration: 800 }
+        { padding: 24, duration: 750 }
       );
     }
   };
 
   return (
-    <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0F172A]">
-      {/* Dedicated Top Toolbar (never covers map canvas on mobile or desktop) */}
-      <div className="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#0B1220] flex flex-wrap items-center justify-between gap-2.5 text-xs">
-        <div className="inline-flex rounded-lg bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-700 overflow-hidden">
-          <button
-            type="button"
-            onClick={() => flyToPreset('india')}
-            className={`px-2.5 py-1.5 font-semibold cursor-pointer transition-colors whitespace-nowrap ${
-              activePreset === 'india'
-                ? 'bg-[#0F2C59] text-white dark:bg-[#0284C7]'
-                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            All India
-          </button>
-          <button
-            type="button"
-            onClick={() => flyToPreset('maharashtra')}
-            className={`px-2.5 py-1.5 font-semibold cursor-pointer transition-colors border-l border-slate-200 dark:border-slate-700 whitespace-nowrap ${
-              activePreset === 'maharashtra'
-                ? 'bg-[#0F2C59] text-white dark:bg-[#0284C7]'
-                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            Maharashtra
-          </button>
-          <button
-            type="button"
-            onClick={() => flyToPreset('mmr')}
-            className={`px-2.5 py-1.5 font-semibold cursor-pointer transition-colors border-l border-slate-200 dark:border-slate-700 whitespace-nowrap ${
-              activePreset === 'mmr'
-                ? 'bg-[#0F2C59] text-white dark:bg-[#0284C7]'
-                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            Mumbai–Thane–Navi Mumbai
-          </button>
+    <div className="rounded-lg overflow-hidden border border-[#09090B]/12 dark:border-[#F4F4F2]/12 bg-white dark:bg-[#09090B]">
+      {/* Dedicated Top Toolbar (mobile-safe, never covers map canvas) */}
+      <div className="px-3 py-2.5 border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 bg-[#F4F4F2]/80 dark:bg-[#111114] flex flex-wrap items-center justify-between gap-2.5 text-xs">
+        <div className="inline-flex rounded-md bg-white dark:bg-[#18181B] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 overflow-hidden">
+          {[
+            ['maharashtra', 'Maharashtra'],
+            ['mmr', 'MMR Belt'],
+            ['india', 'All India'],
+          ].map(([id, label], idx) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => flyToPreset(id as MapScopePreset)}
+              className={`px-2.5 py-1.5 font-mono text-[11px] font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                idx > 0 ? 'border-l border-[#09090B]/10 dark:border-[#F4F4F2]/10' : ''
+              } ${
+                activePreset === id
+                  ? 'bg-[#09090B] text-[#F4F4F2] dark:bg-[#B8F34A] dark:text-[#09090B] font-semibold'
+                  : 'text-zinc-600 dark:text-[#A1A1AA] hover:text-[#09090B] dark:hover:text-[#F4F4F2]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-slate-700 dark:text-slate-200">
+        {/* Mobile layers collapse trigger */}
+        <button
+          type="button"
+          onClick={() => setMobileLayersOpen((v) => !v)}
+          className="sm:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-white dark:bg-[#18181B] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 font-mono text-[11px] text-[#09090B] dark:text-[#F4F4F2] cursor-pointer"
+        >
+          <Layers className="w-3.5 h-3.5" />
+          Layers
+        </button>
+
+        {/* Layer Controls */}
+        <div
+          className={`${
+            mobileLayersOpen ? 'flex w-full pt-1' : 'hidden sm:flex'
+          } flex-wrap items-center gap-3 text-zinc-700 dark:text-[#A1A1AA] font-mono text-[11px]`}
+        >
           <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
             <input
               type="checkbox"
-              checked={showStateBorders}
-              onChange={(e) => setShowStateBorders(e.target.checked)}
-              className="rounded border-slate-300 text-[#0284C7]"
+              checked={showCorridors}
+              onChange={(e) => setShowCorridors(e.target.checked)}
+              className="rounded border-zinc-400 accent-[#09090B] dark:accent-[#B8F34A]"
             />
-            <span>States ({bundle?.stateCount ?? 36})</span>
+            <span>Corridors</span>
           </label>
           <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={showDistrictBorders}
               onChange={(e) => setShowDistrictBorders(e.target.checked)}
-              className="rounded border-slate-300 text-[#0284C7]"
+              className="rounded border-zinc-400 accent-[#09090B] dark:accent-[#B8F34A]"
             />
             <span>Districts ({bundle?.districtCount ?? 726})</span>
           </label>
           <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
             <input
               type="checkbox"
+              checked={showStateBorders}
+              onChange={(e) => setShowStateBorders(e.target.checked)}
+              className="rounded border-zinc-400 accent-[#09090B] dark:accent-[#B8F34A]"
+            />
+            <span>States ({bundle?.stateCount ?? 36})</span>
+          </label>
+          <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
               checked={showLabels}
               onChange={(e) => setShowLabels(e.target.checked)}
-              className="rounded border-slate-300 text-[#0284C7]"
+              className="rounded border-zinc-400 accent-[#09090B] dark:accent-[#B8F34A]"
             />
             <span>Labels</span>
           </label>
         </div>
       </div>
 
-      {/* Unobstructed Map Canvas */}
-      <div className="relative bg-[#DCEBF7] dark:bg-[#071324]">
+      {/* Map Canvas */}
+      <div className="relative bg-[#EAEAE5] dark:bg-[#09090B]">
         {!bundle && !loadError && (
           <div
-            className={`w-full ${heightClass} flex items-center justify-center text-xs font-mono text-slate-600 dark:text-slate-300`}
+            className={`w-full ${heightClass} flex flex-col items-center justify-center gap-2 text-xs font-mono text-zinc-600 dark:text-[#A1A1AA]`}
           >
-            Loading India National, State (36) &amp; District (726) boundaries...
+            <div className="w-6 h-6 rounded-full border-2 border-[#09090B]/20 dark:border-[#B8F34A]/30 border-t-[#09090B] dark:border-t-[#B8F34A] animate-spin" />
+            <span>Loading India National, State (36) &amp; District (726) boundaries...</span>
           </div>
         )}
         {loadError && (
           <div
-            className={`w-full ${heightClass} flex items-center justify-center text-xs text-rose-600 dark:text-rose-400 p-4 text-center`}
+            className={`w-full ${heightClass} flex flex-col items-center justify-center gap-3 text-xs text-rose-600 dark:text-rose-400 p-6 text-center`}
           >
-            {loadError}
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => setReloadNonce((n) => n + 1)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#09090B]/15 dark:border-[#F4F4F2]/20 text-[#09090B] dark:text-[#F4F4F2] font-mono cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Retry Map Load
+            </button>
           </div>
         )}
-        <div
-          ref={containerRef}
-          className={`w-full ${heightClass} ${!bundle ? 'hidden' : ''}`}
-        />
+        <div ref={containerRef} className={`w-full ${heightClass} ${!bundle ? 'hidden' : ''}`} />
 
         {/* Compact Hover District / State Inspector HUD */}
         {hoveredRegion && (
-          <div className="absolute top-3 left-3 bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-sm border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs shadow-sm pointer-events-none">
-            <div className="font-semibold text-[#0F172A] dark:text-white">
+          <div className="absolute top-3 left-3 bg-[#F4F4F2]/95 dark:bg-[#09090B]/95 border border-[#09090B]/15 dark:border-[#F4F4F2]/18 rounded-md px-3 py-1.5 text-xs pointer-events-none">
+            <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
               {hoveredRegion.district} District
             </div>
-            <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+            <div className="font-mono text-[11px] text-zinc-600 dark:text-[#A1A1AA]">
               {hoveredRegion.state}
               {hoveredRegion.isActiveIndiqDistrict ? ' · Click to filter' : ''}
             </div>
           </div>
         )}
+
+        {/* Non-blocking empty-filter notice */}
+        {bundle && suppliers.length === 0 && (
+          <div className="absolute bottom-3 left-3 bg-[#09090B]/90 text-[#F4F4F2] border border-[#F4F4F2]/15 rounded-md px-3 py-1.5 text-xs font-mono">
+            No supplier pins match current filters · MIDC zone anchors remain visible
+          </div>
+        )}
       </div>
 
-      {/* Dedicated Bottom Legend Bar (clean, never blocks India map on mobile) */}
-      <div className="px-3 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50/90 dark:bg-[#0B1220] text-xs flex flex-wrap items-center gap-x-4 gap-y-1.5 text-slate-700 dark:text-slate-200">
-        <span className="inline-flex items-center gap-1.5 font-semibold">
-          <span className="w-4 h-[2.5px] bg-[#0F2C59] dark:bg-[#38BDF8] inline-block" />
-          India Border
+      {/* Dedicated Bottom Legend Bar (clearly differentiates DEMO vs verified vs MIDC anchors) */}
+      <div className="px-3 py-2 border-t border-[#09090B]/10 dark:border-[#F4F4F2]/10 bg-[#F4F4F2]/80 dark:bg-[#111114] text-[11px] font-mono flex flex-wrap items-center gap-x-4 gap-y-1.5 text-zinc-700 dark:text-[#A1A1AA]">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-4 border-t-2 border-dashed border-[#4D7C0F] dark:border-[#B8F34A] inline-block" />
+          Industrial Corridors
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-4 h-[1.5px] bg-slate-600 dark:bg-slate-400 inline-block" />
-          States &amp; UTs (36)
+          <span className="w-2.5 h-2.5 rounded-full bg-[#B8F34A] border border-[#09090B] inline-block" />
+          Verified Supplier
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-4 h-[1px] bg-[#0284C7] dark:bg-[#38BDF8] inline-block" />
-          Districts (726)
+          <span className="w-2.5 h-2.5 rounded-full bg-[#09090B] dark:bg-[#F4F4F2] border-2 border-[#F59E0B] inline-block" />
+          DEMO Sample Supplier
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#0284C7] inline-block" />
-          Supplier / Dealer
+          <span className="w-2.5 h-2.5 rounded-[2px] bg-[#F59E0B] border border-[#09090B] inline-block" />
+          Factory Surplus (DEMO)
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-[2px] bg-[#D97706] inline-block" />
-          Factory Surplus
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-slate-700 inline-block" />
-          MIDC Zone
+          <span className="w-2 h-2 rounded-full bg-zinc-500 inline-block" />
+          MIDC Zone Anchor ({MAHARASHTRA_INDUSTRIAL_AREAS.length})
         </span>
       </div>
     </div>

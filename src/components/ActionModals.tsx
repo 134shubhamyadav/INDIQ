@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BellRing, Factory, FileText, GitCompare, Loader2, ShieldAlert, X } from 'lucide-react';
+import { BellRing, Box, Factory, FileText, GitCompare, Image as ImageIcon, Loader2, ShieldAlert, X } from 'lucide-react';
 import { useIndiq } from '../context/IndiqContext';
 import { MAHARASHTRA_DISTRICTS, MAHARASHTRA_INDUSTRIAL_AREAS } from '../data/maharashtraAreas';
 import { computeFreshnessLabel } from '../lib/matchingEngine';
@@ -9,6 +9,16 @@ import {
   type NearbySupplierOffer,
 } from '../types/indiq';
 import { PartVisual } from './PartVisual';
+import { Industrial3DViewport } from './three/Industrial3DViewport';
+import type { IndustrialModelKind } from './three/industrialModels';
+
+function resolvePart3DModel(imageKey: CatalogPart['imageKey']): IndustrialModelKind | null {
+  if (imageKey === 'bearing') return 'bearing';
+  if (imageKey === 'motor') return 'motor';
+  if (imageKey === 'hydraulic') return 'pump';
+  if (imageKey === 'gearbox') return 'gearbox';
+  return null;
+}
 
 export function PartDetailModal({
   part,
@@ -21,19 +31,26 @@ export function PartDetailModal({
   onOpenRfq: (part: CatalogPart) => void;
   onOpenSurplusRequest: (part: CatalogPart, offer: NearbySupplierOffer) => void;
 }) {
-  const { inventory, suppliers, comparePartIds, toggleComparePart } = useIndiq();
+  const { inventory, suppliers, comparePartIds, toggleComparePart, darkMode } = useIndiq();
   const partListings = inventory.filter((i) => i.partId === part.id);
   const inCompare = comparePartIds.includes(part.id);
+  const model3D = resolvePart3DModel(part.imageKey);
+  const [inspect3D, setInspect3D] = useState(false);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
-        <div className="sticky top-0 z-10 bg-white/95 dark:bg-[#111A2E]/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-6 py-4 flex items-start justify-between gap-4">
+    <div
+      className="fixed inset-0 z-50 bg-[#09090B]/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Inspect ${part.name}`}
+    >
+      <div className="bg-white dark:bg-[#111114] border border-[#09090B]/15 dark:border-[#F4F4F2]/14 rounded-lg max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="sticky top-0 z-10 bg-white/95 dark:bg-[#111114]/95 backdrop-blur-sm border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 px-6 py-4 flex items-start justify-between gap-4">
           <div>
-            <div className="text-xs font-mono text-[#0284C7] dark:text-[#38BDF8]">
+            <div className="text-xs font-mono text-zinc-500 dark:text-[#B8F34A]">
               {part.category} · {part.sku} · {part.manufacturer}
             </div>
-            <h2 className="font-display text-xl font-bold text-[#0F172A] dark:text-white mt-0.5">
+            <h2 className="font-editorial text-xl font-medium text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
               {part.name}
             </h2>
           </div>
@@ -41,7 +58,7 @@ export function PartDetailModal({
             type="button"
             onClick={onClose}
             aria-label="Close part details"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+            className="p-1.5 rounded-md text-zinc-400 hover:text-[#09090B] dark:hover:text-[#F4F4F2] cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -49,31 +66,73 @@ export function PartDetailModal({
 
         <div className="p-6 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-            <div className="md:col-span-5 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800">
-              <PartVisual part={part} className="w-full h-52" />
+            <div className="md:col-span-5 space-y-2">
+              {model3D && (
+                <div className="inline-flex rounded-md bg-[#F4F4F2] dark:bg-[#18181B] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 p-0.5 text-[11px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() => setInspect3D(false)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer ${
+                      !inspect3D
+                        ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold'
+                        : 'text-zinc-600 dark:text-[#A1A1AA]'
+                    }`}
+                  >
+                    <ImageIcon className="w-3 h-3" />
+                    2D Reference
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInspect3D(true)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer ${
+                      inspect3D
+                        ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold'
+                        : 'text-zinc-600 dark:text-[#A1A1AA]'
+                    }`}
+                  >
+                    <Box className="w-3 h-3" />
+                    3D Exploded
+                  </button>
+                </div>
+              )}
+
+              {inspect3D && model3D ? (
+                <Industrial3DViewport
+                  model={model3D}
+                  allowModelSwitch={false}
+                  darkMode={darkMode}
+                  heightClass="h-[260px]"
+                  compact
+                />
+              ) : (
+                <div className="rounded-lg overflow-hidden border border-[#09090B]/12 dark:border-[#F4F4F2]/12">
+                  <PartVisual part={part} className="w-full h-52" />
+                </div>
+              )}
             </div>
+
             <div className="md:col-span-7 space-y-3">
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{part.description}</p>
+              <p className="text-sm text-zinc-600 dark:text-[#A1A1AA] leading-relaxed">{part.description}</p>
               <div className="grid grid-cols-2 gap-3 text-xs pt-2">
                 <div>
-                  <span className="text-slate-500 dark:text-slate-400 block">Manufacturer Part No.</span>
-                  <span className="font-mono font-semibold text-[#0F172A] dark:text-white">{part.mpn}</span>
+                  <span className="text-zinc-500 dark:text-[#A1A1AA] block">Manufacturer Part No.</span>
+                  <span className="font-mono font-semibold text-[#09090B] dark:text-[#F4F4F2]">{part.mpn}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 dark:text-slate-400 block">Reference Price (DEMO)</span>
-                  <span className="font-mono font-semibold text-[#0F172A] dark:text-white">
+                  <span className="text-zinc-500 dark:text-[#A1A1AA] block">Reference Price (DEMO)</span>
+                  <span className="font-mono font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                     ₹{part.referencePriceInr.toLocaleString('en-IN')} / {part.unit}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 dark:text-slate-400 block">Alternative MPNs</span>
-                  <span className="font-mono text-slate-700 dark:text-slate-300">
+                  <span className="text-zinc-500 dark:text-[#A1A1AA] block">Alternative MPNs</span>
+                  <span className="font-mono text-zinc-700 dark:text-[#A1A1AA]">
                     {part.altMpns.length > 0 ? part.altMpns.join(', ') : 'None listed'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 dark:text-slate-400 block">Provenance</span>
-                  <span className="text-slate-700 dark:text-slate-300">
+                  <span className="text-zinc-500 dark:text-[#A1A1AA] block">Provenance</span>
+                  <span className="text-zinc-700 dark:text-[#A1A1AA]">
                     {part.sourceName} · {part.lastUpdated}
                   </span>
                 </div>
@@ -85,7 +144,7 @@ export function PartDetailModal({
                     onClose();
                     onOpenRfq(part);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F2C59] hover:bg-[#173D7A] dark:bg-[#0284C7] text-white text-xs font-semibold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#B8F34A] hover:bg-[#a9e838] text-[#09090B] text-xs font-semibold cursor-pointer"
                 >
                   <FileText className="w-3.5 h-3.5" />
                   Create RFQ
@@ -93,7 +152,7 @@ export function PartDetailModal({
                 <button
                   type="button"
                   onClick={() => toggleComparePart(part.id)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-[#0F172A] dark:text-white cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border border-[#09090B]/15 dark:border-[#F4F4F2]/15 text-xs font-semibold text-[#09090B] dark:text-[#F4F4F2] cursor-pointer"
                 >
                   <GitCompare className="w-3.5 h-3.5" />
                   {inCompare ? 'Remove from Compare' : 'Add to Compare'}

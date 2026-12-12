@@ -2,7 +2,7 @@
 
 ## 1. Existing INDIQ Architecture Audit
 
-- **Frontend**: React 19 + TypeScript + Vite 8 + Tailwind CSS v4 + Recharts + MapLibre GL JS v6 (bundled India states/districts TopoJSON + Esri World Canvas basemap).
+- **Frontend**: React 19 + TypeScript + Vite 8 + Tailwind CSS v4 + Motion + Three.js (lazy-loaded procedural PBR bearing/motor/pump/gearbox 3D assemblies with exploded-view inspection) + Recharts + MapLibre GL JS v6 (bundled India states/districts TopoJSON, Maharashtra industrial corridor layers, Esri World Canvas light/dark basemap), organized into strict role-scoped **DISCOVER / OPERATE / GOVERN** experiences with an Obsidian/Ivory/Signal Lime editorial design system (`src/components/ui/IndiqPrimitives.tsx`).
 - **Backend**: Express (`server.ts`) mounted on port `3000` with Zod input validation, rate limiting, deterministic 8-stage spare-part matching engine, Gemini multimodal PDF/text specification parser, and urgent downtime webhook broadcaster.
 - **Database & Auth**: Firebase Authentication (Google Sign-In / email verification) + Cloud Firestore (`ai-studio-19ddee8b-5d54-49c3-b417-44b75aae121d`) hardened with Eight-Pillars security rules (`firestore.rules`) and schema blueprint (`firebase-blueprint.json`).
 - **Pre-Existing Firestore Collections (11 — Preserved Untouched)**:
