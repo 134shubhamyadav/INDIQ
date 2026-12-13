@@ -13,11 +13,13 @@ import {
   where,
 } from 'firebase/firestore';
 import type {
+  AppNotification,
   AuditLogEntry,
   CatalogPart,
   InventoryRecord,
   InventoryStatus,
   PartCategory,
+  ProcurementCartItem,
   ProcurementOrder,
   QuotationRecord,
   RfqRecord,
@@ -1182,4 +1184,127 @@ export async function logDistrictImportJobToFirestore(input: {
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
+
+// ==================== B2B PROCUREMENT CART (USER-PRIVATE) ====================
+
+export async function fetchProcurementCart(uid: string): Promise<{
+  items: ProcurementCartItem[];
+  deliveryDistrict: string;
+  deliveryIndustrialArea: string;
+} | null> {
+  const path = `procurementCarts/${uid}`;
+  try {
+    const snap = await getDoc(doc(db, 'procurementCarts', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    let items: ProcurementCartItem[] = [];
+    try {
+      const parsed = JSON.parse(String(data.itemsJson || '[]'));
+      if (Array.isArray(parsed)) items = parsed as ProcurementCartItem[];
+    } catch {
+      items = [];
+    }
+    return {
+      items,
+      deliveryDistrict: String(data.deliveryDistrict || 'Nagpur'),
+      deliveryIndustrialArea: String(data.deliveryIndustrialArea || 'Hingna MIDC'),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
+export async function saveProcurementCart(input: {
+  uid: string;
+  items: ProcurementCartItem[];
+  deliveryDistrict: string;
+  deliveryIndustrialArea: string;
+}): Promise<void> {
+  const path = `procurementCarts/${input.uid}`;
+  try {
+    const serialized = JSON.stringify(input.items.slice(0, 50)).slice(0, 31500);
+    await setDoc(doc(db, 'procurementCarts', input.uid), {
+      ownerUid: input.uid,
+      deliveryDistrict: clampStr(input.deliveryDistrict || 'Nagpur', 80),
+      deliveryIndustrialArea: clampStr(input.deliveryIndustrialArea || 'Hingna MIDC', 140),
+      itemsJson: serialized,
+      itemCount: Math.max(0, Math.min(200, input.items.length)),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+// ==================== NOTIFICATIONS (USER-PRIVATE) ====================
+
+export async function fetchNotifications(uid: string): Promise<AppNotification[]> {
+  const path = 'notifications';
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'notifications'), where('recipientUid', '==', uid), limit(40))
+    );
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          recipientUid: data.recipientUid,
+          category: data.category as AppNotification['category'],
+          title: data.title,
+          message: data.message,
+          actionView: data.actionView || undefined,
+          isRead: Boolean(data.isRead),
+          createdAt: toIso(data.createdAt),
+        };
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function createNotification(input: {
+  recipientUid: string;
+  category: AppNotification['category'];
+  title: string;
+  message: string;
+  actionView?: string;
+}): Promise<AppNotification> {
+  const id = makeSafeId('ntf');
+  const path = `notifications/${id}`;
+  try {
+    await setDoc(doc(db, 'notifications', id), {
+      recipientUid: clampStr(input.recipientUid, 128),
+      category: input.category,
+      title: clampStr(input.title, 160),
+      message: clampStr(input.message, 600),
+      actionView: clampStr(input.actionView ?? '', 60),
+      isRead: false,
+      createdAt: serverTimestamp(),
+    });
+    return {
+      id,
+      recipientUid: input.recipientUid,
+      category: input.category,
+      title: input.title,
+      message: input.message,
+      actionView: input.actionView,
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function markNotificationRead(notifId: string): Promise<void> {
+  const path = `notifications/${notifId}`;
+  try {
+    await updateDoc(doc(db, 'notifications', notifId), { isRead: true });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
 

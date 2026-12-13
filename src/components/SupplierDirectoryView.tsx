@@ -43,8 +43,15 @@ const DISTRICT_ORDER_INDEX = new Map(MAHARASHTRA_DISTRICTS.map((d, i) => [d, i])
 
 export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps) {
   const { suppliers, inventory, catalogParts, darkMode } = useIndiq();
-  const { label: locationLabel, radiusKm, distanceFromUserKm, estimatePickupMinutes } =
-    useUserLocation();
+  const {
+    label: locationLabel,
+    district: userDistrict,
+    source: locationSource,
+    radiusKm,
+    distanceFromUserKm,
+    estimatePickupMinutes,
+  } = useUserLocation();
+  const isStatewideDefault = locationSource === 'default' && userDistrict === 'All';
 
   const [searchTerm, setSearchTerm] = useState('');
   const [district, setDistrict] = useState('All');
@@ -53,7 +60,9 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
   const [surplusOnly, setSurplusOnly] = useState(false);
   const [entityFilter, setEntityFilter] = useState<'all' | SupplierProfile['entityType']>('all');
   const [originAreaId, setOriginAreaId] = useState<string>('');
-  const [sortMode, setSortMode] = useState<SortMode>('distance');
+  const [sortMode, setSortMode] = useState<SortMode>(() =>
+    isStatewideDefault ? 'south_to_north' : 'distance'
+  );
   const [viewMode, setViewMode] = useState<ViewMode>('flat');
   const [selectedSupplier, setSelectedSupplier] = useState<SupplierProfile | null>(null);
 
@@ -262,25 +271,38 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#09090B] dark:text-[#F4F4F2]">
-            Nearby Factories, Dealers &amp; Repair Workshops
+            Factories, Dealers &amp; Repair Workshops Across All 36 Districts
           </h1>
           <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
-            Ranked closest to <strong>{locationLabel}</strong>. Click any pin or card to inspect
-            available spare parts and send a direct inquiry.
+            {isStatewideDefault ? (
+              <>
+                Showing all <strong>36 Maharashtra districts</strong> equally. Use GPS or pick any
+                district below to rank closest stockists within 5–100 km.
+              </>
+            ) : (
+              <>
+                Ranked closest to <strong>{locationLabel}</strong>. Click any pin or card to
+                inspect available spare parts and send a direct inquiry.
+              </>
+            )}
           </p>
         </div>
         <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 tabular-nums">
-          {withinRadiusCount} within {radiusKm} km · {filteredSuppliers.length} shown
+          {isStatewideDefault
+            ? `${filteredSuppliers.length} stockists across 36 districts`
+            : `${withinRadiusCount} within ${radiusKm} km · ${filteredSuppliers.length} shown`}
         </div>
       </div>
 
       {/* Live GPS & 5–100 km Radius Bar */}
       <LocationRadiusBar
-        nearbyCount={withinRadiusCount}
-        nearbyLabel="local stockists in range"
+        nearbyCount={isStatewideDefault ? suppliers.length : withinRadiusCount}
+        nearbyLabel={
+          isStatewideDefault ? 'stockists across all 36 districts' : 'local stockists in range'
+        }
       />
 
-      {/* District Sequence Jump Bar (Mumbai -> Thane -> Navi Mumbai -> ...) */}
+      {/* District Jump Bar (All 36 Maharashtra Districts A–Z) */}
       <div className="border-b border-zinc-200 dark:border-zinc-800 overflow-x-auto">
         <div className="flex items-center gap-1 min-w-max pb-2">
           <button

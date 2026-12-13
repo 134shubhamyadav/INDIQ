@@ -5,6 +5,7 @@
 
 @theme {
   --font-editorial: "Fraunces", ui-serif, Georgia, serif;
+  --font-kinetic: "Kanit", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
@@ -55,6 +56,24 @@
 
   .font-display {
     font-family: var(--font-display);
+  }
+
+  .font-kinetic {
+    font-family: var(--font-kinetic);
+  }
+
+  .indiq-hero-heading {
+    background: linear-gradient(180deg, #6b7280 0%, #d7e2ea 58%, #f4f4f2 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .indiq-hero-heading-lime {
+    background: linear-gradient(180deg, #525965 0%, #bbccd7 60%, #b8f34a 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
   }
 
   .tabular-nums {

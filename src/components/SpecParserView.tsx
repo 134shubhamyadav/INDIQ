@@ -29,16 +29,16 @@ interface SpecParserViewProps {
 
 const SAMPLE_MESSY_NOTES = [
   {
-    label: 'CNC Spindle Bearing (Chakan)',
-    text: 'VMC-3 spindle seized during shift B at Chakan MIDC Pune. Pulled bearing out, race stamped SKF 6205 2RS C3 (maybe 2RSH). Vernier reading ID 25mm, OD 52mm, width 15mm. Rubber seals both sides. Line stopped — need 4 pcs urgently today.',
+    label: 'CNC Spindle Bearing (Kolhapur)',
+    text: 'VMC-3 spindle seized during shift B at Shiroli MIDC Kolhapur. Pulled bearing out, race stamped SKF 6205 2RS C3 (maybe 2RSH). Vernier reading ID 25mm, OD 52mm, width 15mm. Rubber seals both sides. Line stopped — need 4 pcs urgently today.',
   },
   {
-    label: 'Hydraulic Valve (Waluj)',
-    text: 'Press #2 hydraulic manifold directional spool valve stuck in Waluj Aurangabad. Tag barely readable: Bosch Rexroth 4WE6 D6X 24V DC solenoid coil, 315 bar CETOP 3 mount. Looking for exact or Yuken DSG-01 equivalent.',
+    label: 'Hydraulic Valve (Chhatrapati Sambhajinagar)',
+    text: 'Press #2 hydraulic manifold directional spool valve stuck in Waluj MIDC Chhatrapati Sambhajinagar. Tag barely readable: Bosch Rexroth 4WE6 D6X 24V DC solenoid coil, 315 bar CETOP 3 mount. Looking for exact or Yuken DSG-01 equivalent.',
   },
   {
-    label: 'IE3 Motor Breakdown (Pimpri)',
-    text: 'Cooling tower drive motor burnt winding at Bhosari Pimpri-Chinchwad. Nameplate: 7.5 kW 10 HP, 415V 3-phase 50Hz, 1440 RPM 4-pole, IE3 efficiency, IEC 132M foot mount B3 IP55 TEFC. Siemens or ABB preferred.',
+    label: 'IE3 Motor Breakdown (Chandrapur)',
+    text: 'Cooling tower drive motor burnt winding at Chandrapur MIDC. Nameplate: 7.5 kW 10 HP, 415V 3-phase 50Hz, 1440 RPM 4-pole, IE3 efficiency, IEC 132M foot mount B3 IP55 TEFC. Siemens or ABB preferred.',
   },
 ];
 

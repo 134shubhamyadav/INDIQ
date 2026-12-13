@@ -17,7 +17,12 @@ import {
 } from 'lucide-react';
 import { useIndiq } from '../context/IndiqContext';
 import { useUserLocation } from '../context/LocationContext';
-import { haversineDistanceKm, MAHARASHTRA_INDUSTRIAL_AREAS } from '../data/maharashtraAreas';
+import {
+  haversineDistanceKm,
+  MAHARASHTRA_DISTRICTS,
+  MAHARASHTRA_INDUSTRIAL_AREAS,
+} from '../data/maharashtraAreas';
+import { apiFetch } from '../lib/apiClient';
 import { runMultiStagePartMatching } from '../lib/matchingEngine';
 import type {
   CatalogPart,
@@ -36,40 +41,6 @@ interface ClusterPilotHubViewProps {
   onNavigateMaharashtraDb: () => void;
   expressHoldRefreshKey?: number;
 }
-
-interface PilotClusterConfig {
-  id: 'mihan-hingna' | 'bhosari-chakan';
-  shortLabel: string;
-  title: string;
-  subtitle: string;
-  district: string;
-  originAreaId: string;
-  typicalDowntimeInrPerHr: number;
-  focusIndustries: string;
-}
-
-const PILOT_CLUSTERS: PilotClusterConfig[] = [
-  {
-    id: 'mihan-hingna',
-    shortLabel: 'MIHAN & Hingna (Nagpur)',
-    title: 'MIHAN, Hingna & Butibori Pilot',
-    subtitle: 'Nagpur Vidarbha Industrial Pocket — Factories, Dealers & Repair Workshops',
-    district: 'Nagpur',
-    originAreaId: 'midc-mihan-nagpur',
-    typicalDowntimeInrPerHr: 15000,
-    focusIndustries: 'Power Transmission · Valves & Hydraulics · Aero-MRO · Rolling Mills',
-  },
-  {
-    id: 'bhosari-chakan',
-    shortLabel: 'Bhosari & Chakan (Pune)',
-    title: 'Bhosari & Chakan MIDC Pilot',
-    subtitle: 'Pune Auto-Ancillary, CNC Machining & Hydraulics Pocket',
-    district: 'Pune',
-    originAreaId: 'midc-pimpri-chinchwad',
-    typicalDowntimeInrPerHr: 18000,
-    focusIndustries: 'CNC Machining · Press Stamping · Auto Components · Hydraulics',
-  },
-];
 
 const EMERGENCY_SCENARIOS = [
   {
@@ -109,28 +80,28 @@ const HOLD_STATUS_LABELS: Record<ExpressHoldStatus, string> = {
 
 const GROWTH_STAGES = [
   {
-    stage: 'Stage 01 · Weeks 1–6',
-    title: 'Single-Cluster Seed (15 Factories + 5 Dealers + 3 Repair Shops)',
-    scope: 'Start in MIHAN SEZ + Hingna MIDC pocket (Nagpur, ≤ 10 km runner radius)',
+    stage: 'Stage 01 · Local MIDC Intake',
+    title: 'Zero-ERP Onboarding for Any District Cluster',
+    scope: 'Works in every Maharashtra MIDC — from Konkan & Khandesh to Marathwada, Western MH & Vidarbha',
     mechanism:
       'Zero-ERP onboarding via photo of paper stock registers & WhatsApp forwards. Shared Gate-Pass OTP holds for 45-minute runner pickup.',
     proofMetric: 'Target: < 45 min request-to-pickup · live stock freshness timestamps',
   },
   {
-    stage: 'Stage 02 · Months 2–4',
-    title: 'Corridor Federation (MIHAN–Hingna–Butibori & Pune–Chakan)',
-    scope: 'Expand from one estate to neighboring Five-Star MIDC belts & repair associations',
+    stage: 'Stage 02 · Cross-District Corridors',
+    title: 'Division-Wide Surplus & Repair Federation',
+    scope: 'Links neighboring MIDC estates, foundry associations, and specialist repair bays within 5–100 km',
     mechanism:
-      'Cross-plant surplus sharing agreements, 5-level verification, and automated WhatsApp/ntfy breakdown broadcasts across 30 km corridors.',
-    proofMetric: 'Target: 150+ SME plants & 40+ local dealers/workshops per corridor',
+      'Cross-plant surplus sharing agreements, structured verification, and automated WhatsApp breakdown broadcasts across industrial corridors.',
+    proofMetric: 'Coverage: 6 plant departments · factories, dealers & repair workshops',
   },
   {
-    stage: 'Stage 03 · Months 5–12',
-    title: 'Statewide Industrial Corridor Coverage',
-    scope: 'Scale across Nagpur, Pune, Mumbai–Thane–Navi Mumbai, Nashik, Sambhajinagar & Kolhapur industrial belts',
+    stage: 'Stage 03 · All 36 Districts Unified',
+    title: 'Equal Statewide Industrial Coverage',
+    scope: 'All 36 official Maharashtra districts indexed equally with verified registries & live GPS lookup',
     mechanism:
-      'Shared plant-to-plant spare parts network linking factories, authorized dealers, and specialist repair workshops across every major MIDC zone.',
-    proofMetric: 'Live today: 6 plant departments · 2D blueprints · 5–100 km live GPS search',
+      'Shared plant-to-plant spare parts network linking factories, authorized dealers, and specialist repair workshops across every MIDC zone.',
+    proofMetric: 'Live today: 36/36 districts · 2D blueprints · 5–100 km live GPS search',
   },
 ];
 
@@ -141,20 +112,20 @@ export function ClusterPilotHubView({
   onInspectPart,
   onOpenUrgentBroadcast,
   onNavigateDirectory,
-  onNavigateMaharashtraDb,
   expressHoldRefreshKey = 0,
 }: ClusterPilotHubViewProps) {
   const { catalogParts, suppliers, inventory, notify } = useIndiq();
   const {
     lat: userLat,
     lng: userLng,
+    district: userDistrict,
     radiusKm,
     source: locationSource,
     estimatePickupMinutes,
   } = useUserLocation();
 
-  // Default to Nagpur (MIHAN & Hingna MIDC) for home-turf pitch clarity
-  const [clusterId, setClusterId] = useState<PilotClusterConfig['id']>('mihan-hingna');
+  // Default neutrally to All 36 Districts (or user's GPS/manual district when chosen)
+  const [selectedDistrict, setSelectedDistrict] = useState<string>('All');
   const [activeTab, setActiveTab] = useState<PilotTab>('lookup');
   const [queryInput, setQueryInput] = useState(EMERGENCY_SCENARIOS[0].query);
   const [activeQuery, setActiveQuery] = useState(EMERGENCY_SCENARIOS[0].query);
@@ -164,27 +135,27 @@ export function ClusterPilotHubView({
 
   const [holds, setHolds] = useState<ExpressHoldRecord[]>([]);
   const [loadingHolds, setLoadingHolds] = useState(false);
+  const [otpDrafts, setOtpDrafts] = useState<Record<string, string>>({});
 
-  const cluster = useMemo(
-    () => PILOT_CLUSTERS.find((c) => c.id === clusterId) ?? PILOT_CLUSTERS[0],
-    [clusterId]
-  );
-
-  const originArea = useMemo(
-    () =>
-      MAHARASHTRA_INDUSTRIAL_AREAS.find((a) => a.id === cluster.originAreaId) ??
-      MAHARASHTRA_INDUSTRIAL_AREAS[0],
-    [cluster]
-  );
-
+  // Sync automatically if user sets GPS or chooses a specific district in LocationRadiusBar
   useEffect(() => {
-    setHourlyDowntimeInr(cluster.typicalDowntimeInrPerHr);
-  }, [cluster]);
+    if (locationSource !== 'default' && userDistrict && userDistrict !== 'All') {
+      setSelectedDistrict(userDistrict);
+    }
+  }, [locationSource, userDistrict]);
+
+  const activeArea = useMemo(() => {
+    if (selectedDistrict === 'All') return null;
+    return (
+      MAHARASHTRA_INDUSTRIAL_AREAS.find((a) => a.district === selectedDistrict) ??
+      null
+    );
+  }, [selectedDistrict]);
 
   const fetchExpressHolds = useCallback(async () => {
     setLoadingHolds(true);
     try {
-      const res = await fetch('/api/express-holds');
+      const res = await apiFetch('/api/express-holds');
       if (res.ok) {
         const data = (await res.json()) as { holds: ExpressHoldRecord[] };
         setHolds(data.holds ?? []);
@@ -200,19 +171,37 @@ export function ClusterPilotHubView({
     void fetchExpressHolds();
   }, [fetchExpressHolds, expressHoldRefreshKey]);
 
-  const activeOriginLat = locationSource === 'gps' ? userLat : originArea.lat;
-  const activeOriginLng = locationSource === 'gps' ? userLng : originArea.lng;
+  const isStatewide = selectedDistrict === 'All' && locationSource === 'default';
+  const activeOriginLat =
+    locationSource === 'gps'
+      ? userLat
+      : activeArea
+        ? activeArea.lat
+        : userLat;
+  const activeOriginLng =
+    locationSource === 'gps'
+      ? userLng
+      : activeArea
+        ? activeArea.lng
+        : userLng;
 
   const clusterParticipants = useMemo(() => {
-    return suppliers
-      .map((s) => ({
-        supplier: s,
-        distanceKm: Number(haversineDistanceKm(activeOriginLat, activeOriginLng, s.lat, s.lng).toFixed(1)),
-        skuCount: inventory.filter((inv) => inv.supplierId === s.id).length,
-      }))
-      .filter((p) => p.distanceKm <= radiusKm || p.supplier.district === cluster.district)
+    const mapped = suppliers.map((s) => ({
+      supplier: s,
+      distanceKm: Number(haversineDistanceKm(activeOriginLat, activeOriginLng, s.lat, s.lng).toFixed(1)),
+      skuCount: inventory.filter((inv) => inv.supplierId === s.id).length,
+    }));
+    if (isStatewide) {
+      return mapped.sort((a, b) => a.supplier.district.localeCompare(b.supplier.district));
+    }
+    return mapped
+      .filter((p) =>
+        selectedDistrict !== 'All'
+          ? p.supplier.district === selectedDistrict || p.distanceKm <= radiusKm
+          : p.distanceKm <= radiusKm
+      )
       .sort((a, b) => a.distanceKm - b.distanceKm);
-  }, [suppliers, inventory, cluster.district, activeOriginLat, activeOriginLng, radiusKm]);
+  }, [suppliers, inventory, selectedDistrict, activeOriginLat, activeOriginLng, radiusKm, isStatewide]);
 
   const participantCounts = useMemo(() => {
     let factories = 0;
@@ -226,11 +215,11 @@ export function ClusterPilotHubView({
     return { factories, dealers, repairShops, total: clusterParticipants.length };
   }, [clusterParticipants]);
 
-  // Run matching engine anchored to live GPS (when detected) or active industrial cluster
+  // Run matching engine anchored to live GPS, selected district, or statewide equally
   const matchOutput = useMemo(() => {
     return runMultiStagePartMatching({
       query: activeQuery,
-      districtFilter: locationSource === 'gps' ? 'All' : cluster.district,
+      districtFilter: selectedDistrict,
       originLat: activeOriginLat,
       originLng: activeOriginLng,
       parts: catalogParts,
@@ -240,8 +229,7 @@ export function ClusterPilotHubView({
     });
   }, [
     activeQuery,
-    locationSource,
-    cluster.district,
+    selectedDistrict,
     activeOriginLat,
     activeOriginLng,
     catalogParts,
@@ -261,7 +249,9 @@ export function ClusterPilotHubView({
       return true;
     });
 
-    const inRadius = base.filter((o) => o.distanceKm === null || o.distanceKm <= radiusKm);
+    const inRadius = isStatewide
+      ? base
+      : base.filter((o) => o.distanceKm === null || o.distanceKm <= radiusKm);
     const chosen = inRadius.length > 0 ? inRadius : base;
 
     return chosen
@@ -272,7 +262,12 @@ export function ClusterPilotHubView({
         const savedInr = Math.round(hourlyDowntimeInr * savedHours);
         return { offer, etaMins, savedInr };
       })
-      .sort((a, b) => a.etaMins - b.etaMins);
+      .sort((a, b) =>
+        isStatewide
+          ? a.offer.district.localeCompare(b.offer.district)
+          : a.etaMins - b.etaMins
+      )
+      .slice(0, 18);
   }, [
     primaryMatch,
     sourceFilter,
@@ -280,16 +275,17 @@ export function ClusterPilotHubView({
     estimatePickupMinutes,
     hourlyDowntimeInr,
     courierWaitHours,
+    isStatewide,
   ]);
 
   const advanceHold = async (hold: ExpressHoldRecord, nextStatus: ExpressHoldStatus) => {
     try {
-      const res = await fetch(`/api/express-holds/${encodeURIComponent(hold.id)}`, {
+      const enteredOtp = otpDrafts[hold.id]?.trim();
+      const res = await apiFetch(`/api/express-holds/${encodeURIComponent(hold.id)}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status: nextStatus,
-          pickupOtp: nextStatus === 'picked_up_line_restored' ? hold.pickupOtp : undefined,
+          pickupOtp: nextStatus === 'picked_up_line_restored' ? enteredOtp || hold.pickupOtp : undefined,
         }),
       });
       if (res.ok) {
@@ -311,35 +307,34 @@ export function ClusterPilotHubView({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
           <div className="max-w-2xl space-y-2">
             <div className="font-mono text-[11px] uppercase tracking-[0.16em] text-zinc-500 dark:text-[#B8F34A]">
-              Hyper-Local Line-Down Response · MIHAN &amp; MIDC Cluster Pilot
+              Hyper-Local Line-Down Response · All 36 Maharashtra Districts
             </div>
             <h1 className="font-serif text-3xl sm:text-4xl font-semibold tracking-tight text-[#09090B] dark:text-[#F4F4F2]">
-              Find a stopped-line spare part 4 km away, not a day away.
+              Find a stopped-line spare part nearby, not a day away.
             </h1>
             <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-              Connects unused factory store surplus, local dealers, and nearby repair workshops in one industrial pocket — even when stock starts on paper registers or WhatsApp lists.
+              Connects unused factory store surplus, local dealers, and nearby repair workshops across every Maharashtra district — even when stock starts on paper registers or WhatsApp lists.
             </p>
           </div>
 
-          {/* Cluster Switcher */}
-          <div className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-800 p-1 bg-white dark:bg-[#111317] self-start lg:self-auto shrink-0">
-            {PILOT_CLUSTERS.map((c) => {
-              const active = c.id === clusterId;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => setClusterId(c.id)}
-                  className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'bg-[#09090B] text-[#F4F4F2] dark:bg-[#B8F34A] dark:text-[#09090B]'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-[#09090B] dark:hover:text-white'
-                  }`}
-                >
-                  {c.shortLabel}
-                </button>
-              );
-            })}
+          {/* All-36-District Selector */}
+          <div className="flex items-center gap-2 self-start lg:self-auto shrink-0">
+            <label htmlFor="hub-district-select" className="text-xs font-mono text-zinc-500 whitespace-nowrap">
+              District:
+            </label>
+            <select
+              id="hub-district-select"
+              value={selectedDistrict}
+              onChange={(e) => setSelectedDistrict(e.target.value)}
+              className="px-3.5 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] text-xs font-semibold text-[#09090B] dark:text-[#F4F4F2] focus:outline-none focus:border-[#09090B] dark:focus:border-[#B8F34A] cursor-pointer"
+            >
+              <option value="All">All 36 Maharashtra Districts</option>
+              {MAHARASHTRA_DISTRICTS.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -347,19 +342,23 @@ export function ClusterPilotHubView({
         <LocationRadiusBar
           compact
           nearbyCount={participantCounts.total}
-          nearbyLabel="nearby stockists"
+          nearbyLabel={isStatewide ? 'stockists across 36 districts' : 'nearby stockists'}
         />
 
         {/* Cluster Snapshot Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="p-4 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800">
             <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
-              Active Industrial Hub
+              Active Coverage Scope
             </div>
             <div className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2] mt-1">
-              {cluster.title}
+              {selectedDistrict === 'All' ? 'All 36 Maharashtra Districts' : `${selectedDistrict} District`}
             </div>
-            <div className="text-[11px] text-zinc-500 mt-0.5 truncate">{cluster.focusIndustries}</div>
+            <div className="text-[11px] text-zinc-500 mt-0.5 truncate">
+              {activeArea
+                ? activeArea.primarySectors.join(' · ')
+                : 'Equal coverage across all 6 administrative divisions'}
+            </div>
           </div>
           <div className="p-4 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800">
             <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
@@ -582,7 +581,7 @@ export function ClusterPilotHubView({
                   <div className="p-6 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 text-center text-xs text-zinc-500 space-y-2">
                     <p>
                       No {sourceFilter.replace('_', ' ')} stock currently listed for {primaryMatch.part.sku} in{' '}
-                      {cluster.district}.
+                      {selectedDistrict === 'All' ? 'Maharashtra' : selectedDistrict}.
                     </p>
                     <button
                       type="button"
@@ -598,7 +597,7 @@ export function ClusterPilotHubView({
                       <thead className="bg-[#F4F4F2] dark:bg-[#09090B] text-[10px] font-mono uppercase tracking-wider text-zinc-500">
                         <tr>
                           <th className="px-4 py-3">Nearby Holder (Factory / Dealer / Repair Shop)</th>
-                          <th className="px-4 py-3">Zone &amp; Distance</th>
+                          <th className="px-4 py-3">Zone &amp; District</th>
                           <th className="px-4 py-3">Pickup ETA</th>
                           <th className="px-4 py-3">Stock &amp; Freshness</th>
                           <th className="px-4 py-3 text-right">Unit Price</th>
@@ -635,7 +634,11 @@ export function ClusterPilotHubView({
                             <td className="px-4 py-3 text-zinc-600 dark:text-zinc-300">
                               <div>{offer.industrialAreaName}</div>
                               <div className="font-mono text-[11px] text-zinc-500 tabular-nums">
-                                {offer.distanceKm !== null ? `~${offer.distanceKm} km away` : cluster.district}
+                                {isStatewide
+                                  ? offer.district
+                                  : offer.distanceKm !== null
+                                    ? `${offer.district} · ~${offer.distanceKm} km away`
+                                    : offer.district}
                               </div>
                             </td>
                             <td className="px-4 py-3 font-mono font-semibold text-emerald-700 dark:text-[#B8F34A] tabular-nums">
@@ -679,13 +682,9 @@ export function ClusterPilotHubView({
       {activeTab === 'digitizer' && (
         <section>
           <MessyInventoryImporter
-            defaultDistrict={cluster.district}
-            defaultArea={originArea.name}
-            defaultOrgName={
-              cluster.district === 'Nagpur'
-                ? 'MIHAN-Hingna Unit #3 Maintenance Stores'
-                : 'Bhosari Sector-7 Machining Stores'
-            }
+            defaultDistrict={selectedDistrict === 'All' ? 'Ahilyanagar' : selectedDistrict}
+            defaultArea={activeArea?.name ?? 'MIDC Industrial Area'}
+            defaultOrgName="Plant Maintenance Stores [Demo]"
             onPublished={() => {
               setActiveTab('lookup');
             }}
@@ -717,8 +716,9 @@ export function ClusterPilotHubView({
 
           <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {holds.map((hold) => {
+              const displayOtp = hold.pickupOtpMasked || 'INDQ-****';
               const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(
-                `INDIQ EXPRESS HOLD ${hold.holdCode} | OTP: ${hold.pickupOtp} | ${hold.partName} (${hold.quantity} qty) @ ${hold.supplierName}, ${hold.supplierArea}`
+                `INDIQ EXPRESS HOLD ${hold.holdCode} | ${hold.partName} (${hold.quantity} qty) @ ${hold.supplierName}, ${hold.supplierArea}`
               )}`;
               return (
                 <div
@@ -732,7 +732,7 @@ export function ClusterPilotHubView({
                       </span>
                       <span className="font-mono text-emerald-700 dark:text-[#B8F34A] inline-flex items-center gap-1 font-semibold">
                         <KeyRound className="w-3 h-3" />
-                        OTP: {hold.pickupOtp}
+                        OTP: {displayOtp}
                       </span>
                       <span className="font-mono text-zinc-500">
                         {HOLD_STATUS_LABELS[hold.status]}
@@ -771,13 +771,25 @@ export function ClusterPilotHubView({
                       </button>
                     )}
                     {hold.status === 'runner_dispatched' && (
-                      <button
-                        type="button"
-                        onClick={() => void advanceHold(hold, 'picked_up_line_restored')}
-                        className="px-3 py-1.5 rounded-md bg-[#B8F34A] text-[#09090B] font-bold cursor-pointer"
-                      >
-                        Verify OTP &amp; Restore Line
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={otpDrafts[hold.id] || ''}
+                          onChange={(e) =>
+                            setOtpDrafts((prev) => ({ ...prev, [hold.id]: e.target.value }))
+                          }
+                          placeholder="Enter Gate-Pass OTP"
+                          aria-label={`Enter Gate-Pass OTP for ${hold.holdCode}`}
+                          className="w-32 rounded-md border border-zinc-300 bg-white px-2 py-1.5 font-mono text-xs dark:border-zinc-700 dark:bg-[#09090B]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void advanceHold(hold, 'picked_up_line_restored')}
+                          className="px-3 py-1.5 rounded-md bg-[#B8F34A] text-[#09090B] font-bold cursor-pointer whitespace-nowrap"
+                        >
+                          Verify OTP
+                        </button>
+                      </div>
                     )}
                     {hold.status === 'picked_up_line_restored' && (
                       <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-[#B8F34A]">
@@ -809,7 +821,7 @@ export function ClusterPilotHubView({
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
                 <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-500">
-                  Local Industrial Network · {cluster.district}
+                  Local Industrial Network · {selectedDistrict === 'All' ? 'All 36 Districts' : selectedDistrict}
                 </div>
                 <h2 className="font-display text-xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
                   Participating Factories, Local Dealers &amp; Repair Workshops
@@ -842,7 +854,7 @@ export function ClusterPilotHubView({
                               : 'Industrial Supplier'}
                       </span>
                       <span className="tabular-nums text-emerald-700 dark:text-[#B8F34A] font-semibold">
-                        ~{distanceKm} km · ~{estimatePickupMinutes(distanceKm)}m
+                        {isStatewide ? sup.district : `~${distanceKm} km · ~${estimatePickupMinutes(distanceKm)}m`}
                       </span>
                     </div>
                     <h3 className="font-display text-sm font-bold text-[#09090B] dark:text-[#F4F4F2] flex items-start gap-2">
@@ -876,10 +888,10 @@ export function ClusterPilotHubView({
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div>
                 <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-500">
-                  Rollout Architecture · Start Small, Scale Statewide
+                  Statewide Industrial Architecture · Equal 36-District Coverage
                 </div>
                 <h2 className="font-display text-xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
-                  From 15 Factories in MIHAN / Hingna to All 36 Maharashtra Districts
+                  How INDIQ Scales Rapid Spare-Part Pickup Across All 36 Maharashtra Districts
                 </h2>
               </div>
               <button

@@ -13,6 +13,8 @@ export interface Industrial3DViewportProps {
   darkMode?: boolean;
   heightClass?: string;
   compact?: boolean;
+  autoRotate?: boolean;
+  heroShowcase?: boolean;
   selectedPartId?: string | null;
   onSelectPart?: (partId: string | null) => void;
 }
@@ -26,7 +28,7 @@ export function Industrial3DViewport(props: Industrial3DViewportProps) {
         <div
           className={`relative w-full ${
             props.heightClass ?? 'h-[420px] sm:h-[480px]'
-          } rounded-lg overflow-hidden bg-[#09090B] border border-[#F4F4F2]/12 flex flex-col justify-between p-5 text-[#F4F4F2]`}
+          } rounded-lg overflow-hidden bg-[#0C0C0C] border border-[#F4F4F2]/12 flex flex-col justify-between p-5 text-[#F4F4F2]`}
         >
           <div className="space-y-1">
             <div className="font-mono text-[11px] text-[#B8F34A]">

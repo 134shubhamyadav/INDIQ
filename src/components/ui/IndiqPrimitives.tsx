@@ -110,7 +110,7 @@ export function SectionHeading({
 
 /* ==================== 4. Button (+ Magnetic Desktop Option) ==================== */
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'signal' | 'secondary' | 'ghost';
+  variant?: 'primary' | 'signal' | 'secondary' | 'dark-outline' | 'ghost';
   size?: 'sm' | 'md' | 'lg';
   magnetic?: boolean;
 }
@@ -136,6 +136,8 @@ export function Button({
       'bg-[#B8F34A] text-[#09090B] hover:bg-[#a9e838] border border-[#09090B]/15 font-semibold',
     secondary:
       'bg-white dark:bg-[#111114] text-[#09090B] dark:text-[#F4F4F2] border border-[#09090B]/15 dark:border-[#F4F4F2]/15 hover:border-[#09090B]/40 dark:hover:border-[#F4F4F2]/35',
+    'dark-outline':
+      'bg-[#18181B] text-[#F4F4F2] border border-zinc-600 hover:bg-zinc-800 hover:border-[#B8F34A] hover:text-[#B8F34A]',
     ghost:
       'bg-transparent text-zinc-700 dark:text-[#A1A1AA] hover:text-[#09090B] dark:hover:text-[#F4F4F2] hover:bg-[#09090B]/[0.04] dark:hover:bg-[#F4F4F2]/[0.06] border border-transparent',
   }[variant];

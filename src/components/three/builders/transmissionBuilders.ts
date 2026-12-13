@@ -264,7 +264,7 @@ function buildTimingBeltPulley(mats: IndustrialMaterialPalette): THREE.Group {
   tagAssemblyPart(driven, 'driven-pulley', 'Driven Toothed Pulley', 'Large reduction synchronous pulley', 'Cast Iron / Aluminum', [0.78, 0, -0.4]);
   root.add(driven);
 
-  // Closed-loop synchronous cogged belt built with extruded perimeter path
+  // Closed-loop synchronous cogged belt built with exact common-tangent perimeter
   const beltGroup = new THREE.Group();
   const outerShape = new THREE.Shape();
   const brL = rL + 0.11;
@@ -272,20 +272,26 @@ function buildTimingBeltPulley(mats: IndustrialMaterialPalette): THREE.Group {
   const innerHole = new THREE.Path();
   const irL = rL + 0.035;
   const irR = rR + 0.035;
+  const centerDist = xR - xL;
+  const outerAlpha = Math.asin((brR - brL) / centerDist);
+  const innerAlpha = Math.asin((irR - irL) / centerDist);
+
   const beltPtsOuter: THREE.Vector2[] = [];
   const beltPtsInner: THREE.Vector2[] = [];
-  const arcSteps = 24;
-  // Left semicircle (PI/2 .. 3PI/2)
+  const arcSteps = 28;
+  // Left pulley wrap: PI/2 + alpha .. 3PI/2 - alpha
   for (let i = 0; i <= arcSteps; i++) {
-    const a = Math.PI * 0.56 + (i / arcSteps) * (Math.PI * 0.88);
-    beltPtsOuter.push(new THREE.Vector2(xL + Math.cos(a) * brL, Math.sin(a) * brL));
-    beltPtsInner.push(new THREE.Vector2(xL + Math.cos(a) * irL, Math.sin(a) * irL));
+    const aO = Math.PI * 0.5 + outerAlpha + (i / arcSteps) * (Math.PI - 2 * outerAlpha);
+    const aI = Math.PI * 0.5 + innerAlpha + (i / arcSteps) * (Math.PI - 2 * innerAlpha);
+    beltPtsOuter.push(new THREE.Vector2(xL + Math.cos(aO) * brL, Math.sin(aO) * brL));
+    beltPtsInner.push(new THREE.Vector2(xL + Math.cos(aI) * irL, Math.sin(aI) * irL));
   }
-  // Right semicircle (-PI/2 .. PI/2)
+  // Right pulley wrap: -PI/2 - alpha .. PI/2 + alpha
   for (let i = 0; i <= arcSteps; i++) {
-    const a = -Math.PI * 0.44 + (i / arcSteps) * (Math.PI * 0.88);
-    beltPtsOuter.push(new THREE.Vector2(xR + Math.cos(a) * brR, Math.sin(a) * brR));
-    beltPtsInner.push(new THREE.Vector2(xR + Math.cos(a) * irR, Math.sin(a) * irR));
+    const aO = -Math.PI * 0.5 - outerAlpha + (i / arcSteps) * (Math.PI + 2 * outerAlpha);
+    const aI = -Math.PI * 0.5 - innerAlpha + (i / arcSteps) * (Math.PI + 2 * innerAlpha);
+    beltPtsOuter.push(new THREE.Vector2(xR + Math.cos(aO) * brR, Math.sin(aO) * brR));
+    beltPtsInner.push(new THREE.Vector2(xR + Math.cos(aI) * irR, Math.sin(aI) * irR));
   }
   outerShape.setFromPoints(beltPtsOuter);
   outerShape.closePath();
@@ -293,22 +299,28 @@ function buildTimingBeltPulley(mats: IndustrialMaterialPalette): THREE.Group {
   innerHole.closePath();
   outerShape.holes.push(innerHole);
 
+  const beltDepth = 0.48;
   const beltGeo = new THREE.ExtrudeGeometry(outerShape, {
-    depth: 0.48,
+    depth: beltDepth,
     bevelEnabled: true,
     bevelThickness: 0.012,
     bevelSize: 0.012,
     bevelSegments: 2,
   });
-  beltGeo.center();
+  // Keep X/Y locked to true pulley centers; center only along Z
+  beltGeo.translate(0, 0, -beltDepth / 2);
   const beltMesh = new THREE.Mesh(beltGeo, mats.nbrSeal);
-  beltMesh.position.x = (xL + xR) * 0.5 + 0.12;
   beltGroup.add(beltMesh);
 
-  // Accent fiberglass tensile cord stripe on outer belt spine
-  const cordLine = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.025, 0.08), mats.signalAccent);
-  cordLine.position.set(-0.08, 0.72, 0.25);
-  cordLine.rotation.z = 0.19;
+  // Accent fiberglass tensile cord stripe flush along upper belt tangent span
+  const p1x = xL - Math.sin(outerAlpha) * (brL + 0.014);
+  const p1y = Math.cos(outerAlpha) * (brL + 0.014);
+  const p2x = xR - Math.sin(outerAlpha) * (brR + 0.014);
+  const p2y = Math.cos(outerAlpha) * (brR + 0.014);
+  const spanLen = Math.hypot(p2x - p1x, p2y - p1y);
+  const cordLine = new THREE.Mesh(new THREE.BoxGeometry(spanLen * 0.94, 0.022, 0.09), mats.signalAccent);
+  cordLine.position.set((p1x + p2x) * 0.5, (p1y + p2y) * 0.5, 0);
+  cordLine.rotation.z = outerAlpha;
   beltGroup.add(cordLine);
   tagAssemblyPart(beltGroup, 'timing-belt', 'Cogged Synchronous Belt', 'Glass-cord reinforced toothed belt loop', 'Neoprene + Fiberglass', [0, 0, 1.05]);
   root.add(beltGroup);

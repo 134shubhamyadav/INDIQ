@@ -1,16 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
 import {
   ArrowRight,
   ArrowUpRight,
   Clock,
-  Compass,
   Factory,
   FileSearch,
   MapPin,
-  Ruler,
+  ShieldCheck,
+  ShoppingCart,
   SlidersHorizontal,
+  Users,
   Zap,
 } from 'lucide-react';
+import { useCart } from '../context/CartContext';
 import { useIndiq } from '../context/IndiqContext';
 import { useUserLocation } from '../context/LocationContext';
 import { MAHARASHTRA_DISTRICTS } from '../data/maharashtraAreas';
@@ -21,19 +24,36 @@ import {
   type PartImageKey,
   type PlantDepartment,
 } from '../types/indiq';
+import { AnimaticFooter } from './AnimaticFooter';
 import { LocationRadiusBar } from './LocationRadiusBar';
+import {
+  AnimatedText,
+  FadeIn,
+  Magnet,
+  MagneticCtaButton,
+  OutlinePillButton,
+} from './motion/KineticPrimitives';
 import { PartVisual } from './PartVisual';
 import { SupplierMap } from './SupplierMap';
 import { type IndustrialModelKind } from './three/industrialModels';
 import { Industrial3DViewport } from './three/Industrial3DViewport';
-import {
-  Button,
-  Container,
-  MotionReveal,
-  SearchField,
-  SectionHeading,
-  SpotlightCard,
-} from './ui/IndiqPrimitives';
+import { Button, Container, SearchField } from './ui/IndiqPrimitives';
+
+// All 14 local industrial studio images (zero external fragile links)
+import imgAshDomeValve from '../assets/images/part_ash_dome_valve_1797164314027.jpg';
+import imgSlurryImpeller from '../assets/images/part_slurry_pump_impeller_1797164315988.jpg';
+import imgProcessValve from '../assets/images/part_process_industrial_valve_1797164315708.jpg';
+import imgPrecisionBearing from '../assets/images/part_precision_bearing_1797065645329.jpg';
+import imgIndustrialMotor from '../assets/images/part_industrial_motor_1797065642969.jpg';
+import imgHydraulicPump from '../assets/images/part_hydraulic_pump_1797065643516.jpg';
+import imgIndustrialGearbox from '../assets/images/part_industrial_gearbox_1797065646450.jpg';
+import imgConveyorIdler from '../assets/images/part_conveyor_idler_chain_1797164316843.jpg';
+import imgBoilerPulseValve from '../assets/images/part_boiler_pulse_valve_1797164315808.jpg';
+import imgPneumaticSensor from '../assets/images/part_pneumatic_sensor_kit_1797164318182.jpg';
+import imgSpecCutaway from '../assets/images/bento_spec_cutaway_1797096126160.jpg';
+import imgSurplusWarehouse from '../assets/images/bento_surplus_warehouse_1797096126539.jpg';
+import imgIndustrialFacility from '../assets/images/hero_industrial_facility_1797065642423.jpg';
+import imgPrecisionEngineering from '../assets/images/hero_precision_engineering_1797096127037.jpg';
 
 export type LandingNavigateTarget =
   | 'pilot'
@@ -46,6 +66,8 @@ export type LandingNavigateTarget =
   | 'districts'
   | 'surplus'
   | 'compare'
+  | 'network'
+  | 'register-org'
   | 'about'
   | 'auth'
   | 'workspace';
@@ -68,97 +90,255 @@ const EXAMPLE_QUERIES = [
   '4WE6 24V Hydraulic Valve',
 ];
 
-const DEPARTMENT_COVER_IMAGE: Record<PlantDepartment, PartImageKey> = {
-  'Ash Handling Plant': 'ash_dome_valve',
-  'Process Valves & Piping': 'process_valve',
-  'Rotating Equipment': 'bearing',
-  'Electrical, Hydraulics & Pneumatics': 'pneumatic_sensor',
-  'Material Handling': 'conveyor_idler',
-  'Boiler, Steam & Utility': 'boiler_pulse_valve',
+const DEPARTMENT_COVER_IMAGE: Record<PlantDepartment, string> = {
+  'Ash Handling Plant': imgAshDomeValve,
+  'Process Valves & Piping': imgProcessValve,
+  'Rotating Equipment': imgPrecisionBearing,
+  'Electrical, Hydraulics & Pneumatics': imgPneumaticSensor,
+  'Material Handling': imgConveyorIdler,
+  'Boiler, Steam & Utility': imgBoilerPulseValve,
 };
 
-const RECOVERY_STEPS = [
+const MARQUEE_ROW_1: Array<{ src: string; label: string; dept: PlantDepartment }> = [
+  { src: imgAshDomeValve, label: 'DN200 Ash Dome Valve', dept: 'Ash Handling Plant' },
+  { src: imgPrecisionBearing, label: 'Precision SKF-Class Bearings', dept: 'Rotating Equipment' },
+  { src: imgIndustrialMotor, label: 'IE3 Induction Motors', dept: 'Rotating Equipment' },
+  { src: imgProcessValve, label: 'Process Actuated Valves', dept: 'Process Valves & Piping' },
+  { src: imgHydraulicPump, label: 'High-Pressure Hydraulic Pumps', dept: 'Electrical, Hydraulics & Pneumatics' },
+  { src: imgConveyorIdler, label: 'Heavy-Duty Conveyor Idlers', dept: 'Material Handling' },
+  { src: imgSpecCutaway, label: 'CAD & Spec Cross-Section', dept: 'Rotating Equipment' },
+];
+
+const MARQUEE_ROW_2: Array<{ src: string; label: string; dept: PlantDepartment }> = [
+  { src: imgSlurryImpeller, label: 'Cr27 Slurry Pump Impellers', dept: 'Ash Handling Plant' },
+  { src: imgIndustrialGearbox, label: 'Helical & Worm Gearboxes', dept: 'Rotating Equipment' },
+  { src: imgBoilerPulseValve, label: 'Baghouse Pulse Valves', dept: 'Boiler, Steam & Utility' },
+  { src: imgPneumaticSensor, label: 'Pneumatic & PLC Sensors', dept: 'Electrical, Hydraulics & Pneumatics' },
+  { src: imgSurplusWarehouse, label: 'Verified MIDC Store Stock', dept: 'Material Handling' },
+  { src: imgIndustrialFacility, label: '36-District Plant Network', dept: 'Process Valves & Piping' },
+  { src: imgPrecisionEngineering, label: 'Machined OEM Tolerance', dept: 'Boiler, Steam & Utility' },
+];
+
+interface CapabilityCardData {
+  index: string;
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  target: LandingNavigateTarget;
+  leftImage: string;
+  leftCaption: string;
+  rightImage: string;
+  rightCaption: string;
+}
+
+const CAPABILITY_STACK_CARDS: CapabilityCardData[] = [
   {
-    step: '01',
-    title: 'Auto-Detect Location & Radius',
-    detail:
-      'Start from your plant GPS or enter your MIDC / PIN code. Drag the 5–100 km slider to see ready stock sitting at nearby factories, dealers, and repair workshops.',
-    icon: MapPin,
+    index: '01',
+    title: '2D Blueprints & 3D CAD Inspection',
+    subtitle:
+      'Verify bore, flange PCD, elastomer seal rating, and exploded sub-components in real time before dispatching a pickup vehicle.',
+    ctaLabel: 'Open 3D Assembly Studio',
+    target: 'catalog3d',
+    leftImage: imgSpecCutaway,
+    leftCaption: 'Orthographic Dimension Blueprints',
+    rightImage: imgAshDomeValve,
+    rightCaption: 'Studio Photography & Exploded 3D',
   },
   {
-    step: '02',
-    title: 'Verify Photo & 2D Blueprint',
-    detail:
-      'Toggle between studio product photos and exact 2D engineering dimension drawings to verify bore, flange PCD, pressure rating, and elastomer seal before dispatching a vehicle.',
-    icon: Ruler,
+    index: '02',
+    title: '45-Minute MIDC Counter Pickup',
+    subtitle:
+      'Auto-detect your plant location, slide your 5–100 km radius, lock counter stock with a Gate-Pass OTP, and get broken lines running fast.',
+    ctaLabel: 'Launch Emergency Pickup Hub',
+    target: 'pilot',
+    leftImage: imgIndustrialFacility,
+    leftCaption: 'All 36 Maharashtra Districts',
+    rightImage: imgSurplusWarehouse,
+    rightCaption: 'Ready Counter Stock & Surplus',
   },
   {
-    step: '03',
-    title: 'Lock for 45-Min Pickup',
-    detail:
-      'Reserve the part at the counter with a Gate-Pass OTP or send an instant quote request. Restart your line in under an hour instead of waiting days for outstation couriers.',
-    icon: Zap,
+    index: '03',
+    title: 'Industry-Only Sourcing Network',
+    subtitle:
+      'Connect directly with maintenance heads, storekeepers, and verified OEM dealers to source rare breakdowns or liquidate idle inventory.',
+    ctaLabel: 'Enter INDIQ Network',
+    target: 'network',
+    leftImage: imgPrecisionEngineering,
+    leftCaption: 'Verified Engineering Buyers',
+    rightImage: imgIndustrialGearbox,
+    rightCaption: 'Direct Plant-to-Plant Quotes',
   },
 ];
+
+function StickyCapabilityCard({
+  card,
+  index,
+  total,
+  onNavigate,
+}: {
+  card: CapabilityCardData;
+  index: number;
+  total: number;
+  onNavigate: (target: LandingNavigateTarget) => void;
+}) {
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const prefersReduced = useReducedMotion();
+  const { scrollYProgress } = useScroll({
+    target: cardRef,
+    offset: ['start end', 'end start'],
+  });
+
+  // Subtle scale-down as subsequent cards stack over this one
+  const isLast = index === total - 1;
+  const scale = useTransform(
+    scrollYProgress,
+    [0.5, 1],
+    prefersReduced || isLast ? [1, 1] : [1, 0.94]
+  );
+
+  return (
+    <div
+      ref={cardRef}
+      className="sticky top-20 sm:top-24 mb-8 sm:mb-10 last:mb-0"
+      style={{ zIndex: 10 + index }}
+    >
+      <motion.article
+        style={{ scale }}
+        className="rounded-3xl bg-[#14161A] border border-white/12 p-5 sm:p-8 lg:p-10 shadow-[0_24px_60px_rgba(0,0,0,0.55)] overflow-hidden"
+      >
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-white/10">
+          <div className="space-y-2 max-w-2xl">
+            <div className="font-mono text-xs uppercase tracking-[0.2em] text-[#B8F34A]">
+              CAPABILITY {card.index}
+            </div>
+            <h3 className="font-kinetic font-extrabold uppercase tracking-tight text-2xl sm:text-3xl lg:text-4xl text-[#F4F4F2]">
+              {card.title}
+            </h3>
+            <p className="text-sm sm:text-base text-[#A8B2BC] leading-relaxed">{card.subtitle}</p>
+          </div>
+          <div className="shrink-0">
+            <OutlinePillButton
+              label={card.ctaLabel}
+              onClick={() => onNavigate(card.target)}
+              tone="dark"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 pt-6">
+          <div className="group relative rounded-2xl overflow-hidden bg-[#0C0C0C] border border-white/10 aspect-[16/10]">
+            <img
+              src={card.leftImage}
+              alt={card.leftCaption}
+              loading="lazy"
+              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+            <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-black/85 via-black/40 to-transparent">
+              <span className="font-mono text-xs uppercase tracking-wider text-[#F4F4F2]">
+                {card.leftCaption}
+              </span>
+            </div>
+          </div>
+
+          <div className="group relative rounded-2xl overflow-hidden bg-[#0C0C0C] border border-white/10 aspect-[16/10]">
+            <img
+              src={card.rightImage}
+              alt={card.rightCaption}
+              loading="lazy"
+              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+            <div className="absolute inset-x-0 bottom-0 p-4 bg-gradient-to-t from-black/85 via-black/40 to-transparent">
+              <span className="font-mono text-xs uppercase tracking-wider text-[#F4F4F2]">
+                {card.rightCaption}
+              </span>
+            </div>
+          </div>
+        </div>
+      </motion.article>
+    </div>
+  );
+}
 
 export function PublicLanding({
   onSearch,
   onSelectDepartment,
   onNavigate,
+  onOpenDistrict,
   onOpenCommandPalette,
   onInspectPart,
   onOpenRfq,
 }: PublicLandingProps) {
-  const { catalogParts, suppliers, inventory, darkMode } = useIndiq();
-  const { label: locationLabel, radiusKm, distanceFromUserKm, estimatePickupMinutes } =
-    useUserLocation();
+  const { catalogParts, suppliers, inventory } = useIndiq();
+  const { addPartToCart } = useCart();
+  const {
+    label: locationLabel,
+    source: locationSource,
+    district: userDistrict,
+    radiusKm,
+    distanceFromUserKm,
+    estimatePickupMinutes,
+  } = useUserLocation();
+
+  const prefersReduced = useReducedMotion();
+  const isStatewideDefault = locationSource === 'default' && userDistrict === 'All';
 
   const [query, setQuery] = useState('');
   const [heroModel, setHeroModel] = useState<IndustrialModelKind>('deep-groove-ball-bearing');
   const [mapDistrict, setMapDistrict] = useState<string>('All');
   const [mapCategory, setMapCategory] = useState<string>('All');
 
+  // Scroll-driven dual-row marquee tracking
+  const marqueeRef = useRef<HTMLElement | null>(null);
+  const { scrollYProgress: marqueeProgress } = useScroll({
+    target: marqueeRef,
+    offset: ['start end', 'end start'],
+  });
+  const row1X = useTransform(marqueeProgress, [0, 1], prefersReduced ? ['0%', '0%'] : ['0%', '-16%']);
+  const row2X = useTransform(marqueeProgress, [0, 1], prefersReduced ? ['0%', '0%'] : ['-16%', '0%']);
+
   const nearbySuppliers = useMemo(() => {
-    return suppliers
+    const ranked = suppliers
       .map((s) => ({
         supplier: s,
         km: Number(distanceFromUserKm(s.lat, s.lng).toFixed(1)),
       }))
-      .filter((x) => x.km <= radiusKm)
       .sort((a, b) => a.km - b.km);
-  }, [suppliers, distanceFromUserKm, radiusKm]);
+    if (isStatewideDefault) return ranked;
+    return ranked.filter((x) => x.km <= radiusKm);
+  }, [suppliers, distanceFromUserKm, radiusKm, isStatewideDefault]);
 
   const filteredMapSuppliers = useMemo(() => {
     return suppliers.filter((s) => {
       if (mapDistrict !== 'All' && s.district !== mapDistrict) return false;
-      if (mapCategory !== 'All' && !s.categoriesSupplied.includes(mapCategory as typeof s.categoriesSupplied[number])) {
+      if (
+        mapCategory !== 'All' &&
+        !s.categoriesSupplied.includes(mapCategory as (typeof s.categoriesSupplied)[number])
+      ) {
         return false;
       }
       return true;
     });
   }, [suppliers, mapDistrict, mapCategory]);
 
-  // Count parts per plant department & pick a representative part for blueprint fallback
-  const departmentCards = useMemo(() => {
-    return PLANT_DEPARTMENT_META.map((meta) => {
+  // All 6 real Plant Departments with counts and cover studio imagery
+  const departmentList = useMemo(() => {
+    return PLANT_DEPARTMENT_META.map((meta, idx) => {
       const deptParts = catalogParts.filter((p) => p.department === meta.id);
-      const samplePart = deptParts[0];
       return {
         ...meta,
+        number: String(idx + 1).padStart(2, '0'),
         count: deptParts.length,
         coverImage: DEPARTMENT_COVER_IMAGE[meta.id],
-        samplePart,
       };
     });
   }, [catalogParts]);
 
-  // Featured parts across departments, ranked with nearest supplier from user GPS
+  // Flagship parts (1 per plant department) ranked with nearest supplier from live GPS / radius
   const featuredNearbyParts = useMemo(() => {
     const supplierById = new Map(suppliers.map((s) => [s.id, s]));
     const picks: CatalogPart[] = [];
     const seen = new Set<string>();
 
-    // Pick 1 flagship part from each of the 6 plant departments so every department shines on landing
     for (const dept of PLANT_DEPARTMENT_META) {
       const found = catalogParts.find((p) => p.department === dept.id && !seen.has(p.id));
       if (found) {
@@ -206,42 +386,58 @@ export function PublicLanding({
     }
   };
 
+  // Keep PartImageKey type cleanly referenced for future extensibility
+  const _unusedKeyCheck: PartImageKey | null = null;
+  void _unusedKeyCheck;
+
   return (
-    <div className="bg-[#F4F4F2] dark:bg-[#09090B] text-[#09090B] dark:text-[#F4F4F2]">
-      {/* ==================== HERO: BUSINESS-FIRST NEARBY SPARE FINDER ==================== */}
-      <section className="relative border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 overflow-hidden">
+    <div className="bg-[#0C0C0C] text-[#F4F4F2] [overflow-x:clip]">
+      {/* ==================== 1. KINETIC DARK ARCHITECTURAL HERO ==================== */}
+      <section className="relative bg-[#0C0C0C] border-b border-white/10">
+        {/* Subtle atmospheric radial sheen */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 indiq-draft-grid [mask-image:radial-gradient(ellipse_75%_65%_at_50%_10%,black_25%,transparent_100%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_50%_at_50%_-10%,rgba(184,243,74,0.10)_0%,rgba(100,105,115,0.06)_45%,transparent_75%)]"
         />
 
-        <Container size="wide" className="relative py-10 sm:py-14 lg:py-16">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-            {/* Left 7 columns: Clear Business Value, Live GPS Radius Bar, Technical Search */}
-            <div className="lg:col-span-7 space-y-6">
-              <div className="space-y-3.5">
-                <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.14em] text-zinc-600 dark:text-[#B8F34A]">
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>
-                    {nearbySuppliers.length} local stockists within {radiusKm} km of {locationLabel}
-                  </span>
-                </div>
-
-                <h1
-                  className="font-editorial font-medium tracking-[-0.025em] leading-[1.06] text-[#09090B] dark:text-[#F4F4F2]"
-                  style={{ fontSize: 'clamp(2.2rem, 4.1vw, 3.65rem)' }}
-                >
-                  Find the exact spare part nearby—before downtime costs another hour.
-                </h1>
-
-                <p className="text-base text-zinc-600 dark:text-[#A1A1AA] leading-relaxed max-w-xl">
-                  Locate ready-to-pickup ash handling spares, process valves, bearings, hydraulic kits,
-                  conveyor parts, and boiler spares from nearby factories, dealers, and repair shops.
-                </p>
+        <Container size="wide" className="relative pt-8 sm:pt-12 pb-12 sm:pb-16 space-y-8">
+          {/* Monumental Metallic Gradient Headline Bar */}
+          <FadeIn immediate delay={0.04} y={28} className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-[#B8F34A]">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isStatewideDefault
+                    ? `${suppliers.length} Stockists Across All 36 Maharashtra Districts`
+                    : `${nearbySuppliers.length} Stockists Within ${radiusKm} km · ${locationLabel}`}
+                </span>
               </div>
+              <div className="hidden sm:flex items-center gap-5 font-mono text-[11px] uppercase tracking-[0.16em] text-[#98A2AD]">
+                <span>36 Districts</span>
+                <span>·</span>
+                <span>95 MIDC Areas</span>
+                <span>·</span>
+                <span>397 Verified Companies</span>
+              </div>
+            </div>
 
-              {/* Search Bar + Quick Plant Spares */}
-              <div className="space-y-2.5">
+            <h1 className="font-kinetic font-black uppercase tracking-tight leading-[0.88] indiq-hero-heading text-[clamp(2.85rem,7.8vw,6.8rem)]">
+              INDIQ SPARE GRID
+            </h1>
+          </FadeIn>
+
+          {/* 12-Column Interactive Split: Left Search & GPS Utility | Right Magnetic 3D PBR Viewport */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+            <div className="lg:col-span-7 space-y-5">
+              <FadeIn immediate delay={0.14} y={20}>
+                <p className="font-kinetic font-light uppercase tracking-wide text-[#D7E2EA] text-base sm:text-xl leading-snug max-w-2xl">
+                  Industrial spare-parts discovery engineered for zero-downtime plants — live GPS
+                  radius lookup, 2D blueprints, interactive 3D CAD, and 45-minute MIDC pickup.
+                </p>
+              </FadeIn>
+
+              {/* High-contrast Technical Search Field */}
+              <FadeIn immediate delay={0.22} y={18} className="space-y-2.5">
                 <SearchField
                   value={query}
                   onChange={setQuery}
@@ -253,419 +449,602 @@ export function PublicLanding({
                   ariaLabel="Search nearby industrial spare parts"
                 />
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="font-mono text-[11px] text-zinc-500 dark:text-[#A1A1AA] mr-1">
-                    POPULAR:
-                  </span>
+                  <span className="font-mono text-[11px] text-[#7D8792] mr-1">POPULAR:</span>
                   {EXAMPLE_QUERIES.map((q) => (
                     <button
                       key={q}
                       type="button"
                       onClick={() => onSearch(q)}
-                      className="px-2.5 py-1 rounded border border-[#09090B]/12 dark:border-[#F4F4F2]/12 bg-white/90 dark:bg-[#111317] hover:border-[#09090B]/40 dark:hover:border-[#B8F34A]/60 text-[11px] font-mono text-zinc-700 dark:text-[#A1A1AA] hover:text-[#09090B] dark:hover:text-[#F4F4F2] transition-colors cursor-pointer"
+                      className="px-2.5 py-1 rounded border border-white/12 bg-[#14161A] hover:border-[#B8F34A]/70 text-[11px] font-mono text-[#B7C1CC] hover:text-[#F4F4F2] transition-colors cursor-pointer"
                     >
                       {q}
                     </button>
                   ))}
                 </div>
-              </div>
+              </FadeIn>
 
-              {/* Live GPS & 5–100 km Radius Controls */}
-              <LocationRadiusBar
-                compact
-                nearbyCount={nearbySuppliers.length}
-                nearbyLabel="stockists in range"
-              />
+              {/* Live GPS & 5–100 km Nearby Radius Controls (Dark Surface Variant) */}
+              <FadeIn immediate delay={0.28} y={16}>
+                <LocationRadiusBar
+                  compact
+                  variant="dark"
+                  nearbyCount={nearbySuppliers.length}
+                  nearbyLabel={isStatewideDefault ? 'stockists across 36 districts' : 'stockists in range'}
+                />
+              </FadeIn>
 
-              {/* Primary & Secondary CTAs */}
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Button
-                  variant="signal"
-                  size="lg"
-                  magnetic
-                  onClick={() => onNavigate('discover')}
-                >
-                  Browse All Nearby Spares
-                  <ArrowRight className="w-4 h-4" />
-                </Button>
-                <Button variant="secondary" size="lg" onClick={() => onNavigate('pilot')}>
-                  <Zap className="w-4 h-4" />
-                  Emergency Pickup Hub
-                </Button>
-                <Button variant="ghost" size="lg" onClick={() => onNavigate('parser')}>
-                  <FileSearch className="w-4 h-4" />
-                  Upload Spec / Note
-                </Button>
-              </div>
+              {/* Bottom Hero Action Row */}
+              <FadeIn immediate delay={0.34} y={16}>
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <MagneticCtaButton
+                    label="Browse Nearby Spares"
+                    onClick={() => onNavigate('discover')}
+                    variant="signal"
+                  />
+                  <OutlinePillButton
+                    label="INDIQ Network"
+                    onClick={() => onNavigate('network')}
+                    tone="dark"
+                  />
+                  <OutlinePillButton
+                    label="Register Plant"
+                    onClick={() => onNavigate('register-org')}
+                    tone="dark"
+                  />
+                </div>
+              </FadeIn>
             </div>
 
-            {/* Right 5 columns: Interactive 3D Component Inspection */}
-            <div className="lg:col-span-5">
-              <Industrial3DViewport
-                model={heroModel}
-                onChangeModel={setHeroModel}
-                allowModelSwitch
-                darkMode={darkMode}
-                heightClass="h-[360px] sm:h-[430px] lg:h-[470px]"
-              />
-            </div>
+            {/* Right 5 Columns: Magnetic Interactive 3D Assembly Showcase */}
+            <FadeIn immediate delay={0.2} y={24} className="lg:col-span-5">
+              <Magnet padding={40} strength={16} className="w-full">
+                <div className="rounded-2xl overflow-hidden ring-1 ring-white/12 shadow-[0_28px_70px_rgba(0,0,0,0.65)]">
+                  <Industrial3DViewport
+                    model={heroModel}
+                    onChangeModel={setHeroModel}
+                    allowModelSwitch
+                    darkMode
+                    heroShowcase
+                    autoRotate
+                    heightClass="h-[360px] sm:h-[430px] lg:h-[465px]"
+                  />
+                </div>
+              </Magnet>
+            </FadeIn>
           </div>
         </Container>
       </section>
 
-      {/* ==================== SECTION 01: BROWSE BY PLANT DEPARTMENT (6 DEPARTMENTS) ==================== */}
-      <section className="border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 py-14 lg:py-20">
-        <Container size="wide" className="space-y-8">
-          <MotionReveal>
-            <SectionHeading
-              index="01"
-              eyebrow="Plant Departments"
-              title="Every critical plant department—with studio photos & 2D blueprints."
-              description="Jump straight into your maintenance department to filter parts by dimension, pressure class, elastomer seal, and pickup distance."
-              action={
-                <Button variant="secondary" onClick={() => onNavigate('discover')}>
-                  View Full Catalog ({catalogParts.length})
-                  <ArrowUpRight className="w-4 h-4" />
-                </Button>
-              }
-            />
-          </MotionReveal>
+      {/* ==================== 2. DUAL-ROW SCROLL-DRIVEN STUDIO MARQUEE ==================== */}
+      <section
+        ref={marqueeRef}
+        aria-label="Industrial spare parts gallery"
+        className="py-10 sm:py-14 bg-[#0C0C0C] border-b border-white/10 overflow-hidden space-y-4 sm:space-y-5"
+      >
+        {/* Row 1 — glides left on scroll */}
+        <motion.div style={{ x: row1X }} className="flex gap-4 sm:gap-5 px-4 w-max">
+          {[...MARQUEE_ROW_1, ...MARQUEE_ROW_1].map((item, idx) => (
+            <button
+              key={`r1-${idx}-${item.label}`}
+              type="button"
+              onClick={() => handleJumpDepartment(item.dept)}
+              className="group relative w-[230px] sm:w-[290px] md:w-[330px] aspect-[16/10] rounded-2xl overflow-hidden border border-white/10 bg-[#14161A] shrink-0 text-left cursor-pointer focus-visible:outline-[#B8F34A]"
+            >
+              <img
+                src={item.src}
+                alt={item.label}
+                loading="lazy"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
+              <div className="absolute inset-x-0 bottom-0 p-3.5 flex items-end justify-between gap-2">
+                <div>
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#B8F34A]">
+                    {item.dept}
+                  </div>
+                  <div className="font-kinetic font-semibold uppercase tracking-wide text-sm text-[#F4F4F2]">
+                    {item.label}
+                  </div>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-[#D7E2EA] opacity-70 group-hover:opacity-100 group-hover:text-[#B8F34A] transition-all shrink-0" />
+              </div>
+            </button>
+          ))}
+        </motion.div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {departmentCards.map((dept, idx) => (
-              <MotionReveal key={dept.id} delay={idx * 0.03}>
-                <article
-                  onClick={() => handleJumpDepartment(dept.id)}
-                  className="group rounded-xl bg-white dark:bg-[#111317] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 hover:border-[#09090B] dark:hover:border-[#B8F34A] overflow-hidden transition-colors cursor-pointer h-full flex flex-col"
-                >
-                  <div className="relative">
-                    {dept.samplePart ? (
-                      <PartVisual
-                        part={{ ...dept.samplePart, imageKey: dept.coverImage }}
-                        className="w-full h-44"
-                        allowToggle={false}
-                      />
-                    ) : null}
+        {/* Row 2 — glides right on scroll */}
+        <motion.div style={{ x: row2X }} className="flex gap-4 sm:gap-5 px-4 w-max">
+          {[...MARQUEE_ROW_2, ...MARQUEE_ROW_2].map((item, idx) => (
+            <button
+              key={`r2-${idx}-${item.label}`}
+              type="button"
+              onClick={() => handleJumpDepartment(item.dept)}
+              className="group relative w-[230px] sm:w-[290px] md:w-[330px] aspect-[16/10] rounded-2xl overflow-hidden border border-white/10 bg-[#14161A] shrink-0 text-left cursor-pointer focus-visible:outline-[#B8F34A]"
+            >
+              <img
+                src={item.src}
+                alt={item.label}
+                loading="lazy"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
+              <div className="absolute inset-x-0 bottom-0 p-3.5 flex items-end justify-between gap-2">
+                <div>
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#B8F34A]">
+                    {item.dept}
                   </div>
-                  <div className="p-5 flex-1 flex flex-col justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-display text-lg font-bold text-[#09090B] dark:text-[#F4F4F2] group-hover:text-[#09090B] dark:group-hover:text-[#B8F34A] transition-colors">
-                          {dept.id}
-                        </h3>
-                        <ArrowUpRight className="w-4 h-4 text-zinc-400 group-hover:text-[#09090B] dark:group-hover:text-[#B8F34A] shrink-0 transition-colors" />
-                      </div>
-                      <p className="text-xs text-zinc-600 dark:text-[#A1A1AA] leading-relaxed">
-                        {dept.tagline}
-                      </p>
-                    </div>
-                    <div className="pt-3 border-t border-[#09090B]/[0.07] dark:border-[#F4F4F2]/[0.08] flex items-center justify-between text-xs font-mono">
-                      <span className="text-zinc-500 dark:text-[#A1A1AA] tabular-nums">
-                        {dept.count} spare parts ready
-                      </span>
-                      <span className="font-semibold text-[#09090B] dark:text-[#B8F34A]">
-                        Explore →
-                      </span>
-                    </div>
+                  <div className="font-kinetic font-semibold uppercase tracking-wide text-sm text-[#F4F4F2]">
+                    {item.label}
                   </div>
-                </article>
-              </MotionReveal>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-[#D7E2EA] opacity-70 group-hover:opacity-100 group-hover:text-[#B8F34A] transition-all shrink-0" />
+              </div>
+            </button>
+          ))}
+        </motion.div>
+      </section>
+
+      {/* ==================== 3. MISSION & STATEWIDE COVERAGE (ANIMATED TEXT REVEAL) ==================== */}
+      <section className="relative py-20 sm:py-28 lg:py-32 bg-[#0C0C0C] overflow-hidden">
+        {/* 4 Subtle Corner Vignettes on Desktop (non-overlapping) */}
+        <div aria-hidden="true" className="hidden xl:block pointer-events-none">
+          <img
+            src={imgAshDomeValve}
+            alt=""
+            className="absolute top-14 left-10 w-40 h-28 object-cover rounded-xl opacity-35 border border-white/10"
+          />
+          <img
+            src={imgIndustrialMotor}
+            alt=""
+            className="absolute top-14 right-10 w-44 h-28 object-cover rounded-xl opacity-35 border border-white/10"
+          />
+          <img
+            src={imgHydraulicPump}
+            alt=""
+            className="absolute bottom-14 left-12 w-44 h-28 object-cover rounded-xl opacity-30 border border-white/10"
+          />
+          <img
+            src={imgConveyorIdler}
+            alt=""
+            className="absolute bottom-14 right-12 w-40 h-28 object-cover rounded-xl opacity-30 border border-white/10"
+          />
+        </div>
+
+        <Container size="wide" className="relative z-10 max-w-4xl mx-auto text-center space-y-10">
+          <FadeIn y={24} className="space-y-4">
+            <div className="font-mono text-xs uppercase tracking-[0.22em] text-[#B8F34A]">
+              ONE STATEWIDE INDUSTRIAL NETWORK
+            </div>
+            <h2 className="font-kinetic font-black uppercase tracking-tight leading-[0.9] indiq-hero-heading text-[clamp(2.5rem,7vw,5.5rem)]">
+              BUILT FOR UPTIME
+            </h2>
+          </FadeIn>
+
+          <AnimatedText
+            text="Every hour a factory line sits idle costs lakhs. INDIQ connects maintenance teams directly to ready spare stock across all 36 Maharashtra districts — with studio visuals, 2D dimension drawings, interactive 3D assemblies, and instant MIDC counter reservation."
+            className="font-kinetic font-normal text-xl sm:text-2xl lg:text-[1.75rem] leading-[1.45] text-[#E6EDF3]"
+          />
+
+          {/* Grounded 4-Column Platform Metrics */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 pt-2 text-left">
+            {[
+              { value: '36', label: 'Maharashtra Districts' },
+              { value: '95', label: 'MIDC Industrial Areas' },
+              { value: '397', label: 'Verified Companies' },
+              { value: String(catalogParts.length), label: 'Catalog Spare Lines' },
+            ].map((stat) => (
+              <div
+                key={stat.label}
+                className="p-4 sm:p-5 rounded-2xl bg-[#14161A] border border-white/10"
+              >
+                <div className="font-kinetic font-extrabold text-3xl sm:text-4xl text-[#B8F34A] tabular-nums leading-none">
+                  {stat.value}
+                </div>
+                <div className="mt-2 font-mono text-[11px] uppercase tracking-wider text-[#98A2AD]">
+                  {stat.label}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="pt-2">
+            <MagneticCtaButton
+              label="Open Emergency Pickup Hub"
+              onClick={() => onNavigate('pilot')}
+              variant="light"
+            />
+          </div>
+        </Container>
+      </section>
+
+      {/* ==================== 4. HIGH-CONTRAST WHITE ARCHITECTURAL SHEET: 6 PLANT DEPARTMENTS ==================== */}
+      <section className="relative z-10 bg-white text-[#09090B] rounded-t-[36px] sm:rounded-t-[48px] md:rounded-t-[60px] pt-16 sm:pt-20 pb-24 sm:pb-32">
+        <Container size="wide" className="space-y-12">
+          <FadeIn y={20} className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+            <div className="space-y-3 max-w-2xl">
+              <div className="font-mono text-xs uppercase tracking-[0.2em] text-zinc-500">
+                01 / PLANT DEPARTMENTS
+              </div>
+              <h2 className="font-kinetic font-black uppercase tracking-tight leading-[0.94] text-4xl sm:text-5xl lg:text-6xl text-[#09090B]">
+                EVERY CRITICAL DEPARTMENT.
+              </h2>
+              <p className="text-sm sm:text-base text-zinc-600 leading-relaxed">
+                Filter spares by bore, flange PCD, elastomer seal, pressure class, and live pickup
+                distance across all six core industrial plant divisions.
+              </p>
+            </div>
+            <OutlinePillButton
+              label={`View Full Catalog (${catalogParts.length})`}
+              onClick={() => onNavigate('discover')}
+              tone="light"
+            />
+          </FadeIn>
+
+          {/* Numbered Vertical Architectural List (01 - 06) */}
+          <div className="border-t border-black/12">
+            {departmentList.map((dept) => (
+              <button
+                key={dept.id}
+                type="button"
+                onClick={() => handleJumpDepartment(dept.id)}
+                className="group w-full py-6 sm:py-8 border-b border-black/12 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6 text-left transition-colors hover:bg-zinc-50/90 px-3 sm:px-5 -mx-3 sm:-mx-5 rounded-xl cursor-pointer"
+              >
+                <div className="flex items-start sm:items-center gap-4 sm:gap-7 min-w-0">
+                  <span className="font-mono text-sm sm:text-base font-bold text-zinc-400 group-hover:text-[#09090B] tabular-nums shrink-0 pt-1 sm:pt-0">
+                    {dept.number}
+                  </span>
+                  <div className="min-w-0 space-y-1">
+                    <h3 className="font-kinetic font-extrabold uppercase tracking-tight text-2xl sm:text-3xl lg:text-4xl text-[#09090B] group-hover:translate-x-1 transition-transform duration-300">
+                      {dept.id}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-zinc-600 max-w-xl leading-relaxed">
+                      {dept.tagline}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between md:justify-end gap-5 pl-9 sm:pl-12 md:pl-0 shrink-0">
+                  <div className="hidden sm:block w-24 h-16 rounded-xl overflow-hidden border border-black/10 bg-zinc-100 shrink-0">
+                    <img
+                      src={dept.coverImage}
+                      alt={dept.id}
+                      loading="lazy"
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
+                    />
+                  </div>
+                  <div className="text-left md:text-right">
+                    <div className="font-mono text-xs font-bold text-[#09090B] tabular-nums">
+                      {dept.count} SPARES
+                    </div>
+                    <div className="font-mono text-[11px] text-zinc-500">Photo + 2D Spec</div>
+                  </div>
+                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-full border border-black/15 text-[#09090B] group-hover:bg-[#09090B] group-hover:text-[#B8F34A] transition-colors shrink-0">
+                    <ArrowUpRight className="w-4 h-4" />
+                  </span>
+                </div>
+              </button>
             ))}
           </div>
         </Container>
       </section>
 
-      {/* ==================== SECTION 02: READY-TO-PICKUP SPARES NEAR YOU ==================== */}
-      <section className="border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 bg-white/60 dark:bg-[#0D0D10] py-14 lg:py-20">
-        <Container size="wide" className="space-y-8">
-          <MotionReveal>
-            <SectionHeading
-              index="02"
-              eyebrow={`Near ${locationLabel} · ${radiusKm} km Radius`}
-              title="Inspect photos and 2D dimension drawings before you dispatch a runner."
-              description="Every card lets your maintenance engineer toggle between the studio photo and exact orthographic 2D blueprint dimensions."
-              action={
-                <Button variant="primary" onClick={() => onNavigate('discover')}>
-                  Search All Spares
-                  <ArrowRight className="w-4 h-4" />
-                </Button>
-              }
-            />
-          </MotionReveal>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {featuredNearbyParts.map(({ part, nearest, inRadiusCount }) => {
-              const deptMeta = PLANT_DEPARTMENT_META.find((d) => d.id === part.department);
-              return (
-                <article
-                  key={part.id}
-                  className="rounded-xl bg-white dark:bg-[#111317] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 overflow-hidden flex flex-col justify-between"
-                >
-                  <div>
-                    <PartVisual part={part} className="w-full h-48" allowToggle />
-                    <div className="p-5 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-zinc-500 dark:text-[#A1A1AA]">
-                        <span className="truncate">{deptMeta?.shortLabel ?? part.category}</span>
-                        <span className="shrink-0">{part.sku}</span>
-                      </div>
-                      <h3 className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2] leading-snug">
-                        {part.name}
-                      </h3>
-                      <p className="text-xs font-mono text-zinc-600 dark:text-[#A1A1AA] line-clamp-1">
-                        {part.dimensionsSummary}
-                      </p>
-
-                      {nearest ? (
-                        <div className="pt-2 flex items-center justify-between gap-2 text-xs">
-                          <div className="min-w-0">
-                            <div className="font-medium text-[#09090B] dark:text-[#F4F4F2] truncate">
-                              {nearest.sup.industrialAreaName}
-                            </div>
-                            <div className="font-mono text-[11px] text-emerald-700 dark:text-[#B8F34A] flex items-center gap-1 tabular-nums">
-                              <Clock className="w-3 h-3 shrink-0" />
-                              <span>
-                                ~{nearest.km} km · ~{nearest.etaMins} min pickup
-                              </span>
-                            </div>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <div className="font-mono text-sm font-bold text-[#09090B] dark:text-[#F4F4F2] tabular-nums">
-                              ₹{nearest.inv.unitPriceInr.toLocaleString('en-IN')}
-                            </div>
-                            <div className="font-mono text-[10px] text-zinc-500 tabular-nums">
-                              {inRadiusCount > 0
-                                ? `${inRadiusCount} within ${radiusKm} km`
-                                : `${nearest.inv.quantity} ready`}
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="pt-2 text-xs text-zinc-500">
-                          Available on request · Send quick RFQ
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="px-5 py-3 border-t border-[#09090B]/[0.08] dark:border-[#F4F4F2]/[0.08] flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onInspectPart(part)}
-                      className="text-xs font-semibold text-[#09090B] dark:text-[#B8F34A] hover:underline cursor-pointer"
-                    >
-                      Specs, 2D &amp; 3D →
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenRfq(part)}
-                      className="px-3 py-1.5 rounded-md bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold hover:opacity-90 transition cursor-pointer whitespace-nowrap"
-                    >
-                      Request Quote
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </Container>
-      </section>
-
-      {/* ==================== SECTION 03: LIVE NEARBY STOCKIST & FACTORY MAP ==================== */}
-      <section className="border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 py-14 lg:py-20">
-        <Container size="wide" className="space-y-6">
-          <MotionReveal>
-            <SectionHeading
-              index="03"
-              eyebrow="Live Industrial Coverage"
-              title="See every nearby factory store, local dealer, and repair bay on the map."
-              description="Your live GPS pin and active search radius are highlighted automatically. Zoom to your area or switch to any Maharashtra MIDC corridor."
-              action={
-                <Button variant="secondary" onClick={() => onNavigate('suppliers')}>
-                  <Compass className="w-4 h-4" />
-                  Open Full Nearby Directory
-                </Button>
-              }
-            />
-          </MotionReveal>
-
-          <div className="rounded-xl bg-white dark:bg-[#111317] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 bg-[#F4F4F2]/50 dark:bg-[#141418] flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-zinc-500 dark:text-[#A1A1AA]">
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  FILTER MAP
-                </span>
-                <select
-                  aria-label="Filter map by district"
-                  value={mapDistrict}
-                  onChange={(e) => setMapDistrict(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#18181B] border border-[#09090B]/15 dark:border-[#F4F4F2]/15 text-xs text-[#09090B] dark:text-[#F4F4F2]"
-                >
-                  <option value="All">All Industrial Areas</option>
-                  {MAHARASHTRA_DISTRICTS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  aria-label="Filter map by spare part category"
-                  value={mapCategory}
-                  onChange={(e) => setMapCategory(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#18181B] border border-[#09090B]/15 dark:border-[#F4F4F2]/15 text-xs text-[#09090B] dark:text-[#F4F4F2]"
-                >
-                  <option value="All">All Spare Categories</option>
-                  {ALL_PART_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-
-                {(mapDistrict !== 'All' || mapCategory !== 'All') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMapDistrict('All');
-                      setMapCategory('All');
-                    }}
-                    className="font-mono text-[11px] text-zinc-500 hover:text-[#09090B] dark:hover:text-[#B8F34A] underline cursor-pointer"
-                  >
-                    Reset
-                  </button>
-                )}
+      {/* ==================== 5. DARK ROUNDED-TOP SHEET: STICKY CAPABILITY STACK + LIVE SPARES + 36-DISTRICT MAP ==================== */}
+      <div className="relative z-20 -mt-10 sm:-mt-12 md:-mt-14 bg-[#0C0C0C] text-[#F4F4F2] rounded-t-[36px] sm:rounded-t-[48px] md:rounded-t-[60px] pt-16 sm:pt-20 pb-20 space-y-20 sm:space-y-28">
+        {/* 5A. Sticky-Stacking Capability Cards */}
+        <section>
+          <Container size="wide" className="space-y-10">
+            <FadeIn y={20} className="space-y-3 max-w-2xl">
+              <div className="font-mono text-xs uppercase tracking-[0.2em] text-[#B8F34A]">
+                02 / PLATFORM ARCHITECTURE
               </div>
-
-              <div className="font-mono text-[11px] text-zinc-600 dark:text-[#A1A1AA] tabular-nums">
-                {nearbySuppliers.length} within {radiusKm} km · {filteredMapSuppliers.length} shown on map
-              </div>
-            </div>
-
-            <div className="p-3 sm:p-4">
-              <SupplierMap
-                suppliers={filteredMapSuppliers}
-                selectedDistrict={mapDistrict}
-                darkMode={darkMode}
-                onSelectDistrict={(d) => setMapDistrict(d)}
-                onSelectSupplier={() => onNavigate('suppliers')}
-                heightClass="h-[380px] sm:h-[450px]"
-              />
-            </div>
-          </div>
-        </Container>
-      </section>
-
-      {/* ==================== SECTION 04: 3-STEP RECOVERY FLOW & CTA ==================== */}
-      <section className="py-14 lg:py-20 bg-white/60 dark:bg-[#0D0D10]">
-        <Container size="wide" className="space-y-10">
-          <MotionReveal>
-            <SectionHeading
-              index="04"
-              eyebrow="Fast Line-Down Recovery"
-              title="From breakdown to counter pickup in three straightforward steps."
-              description="Built for plant maintenance teams, storekeepers, and local dealers—works even when stock starts on paper registers or WhatsApp lists."
-            />
-          </MotionReveal>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {RECOVERY_STEPS.map((item, idx) => {
-              const Icon = item.icon;
-              return (
-                <MotionReveal key={item.step} delay={idx * 0.04}>
-                  <SpotlightCard withCornerMarks className="p-6 h-full space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-semibold text-zinc-500 dark:text-[#B8F34A]">
-                        STEP {item.step}
-                      </span>
-                      <Icon className="w-4 h-4 text-zinc-400 dark:text-[#A1A1AA]" />
-                    </div>
-                    <h3 className="font-editorial text-xl font-medium text-[#09090B] dark:text-[#F4F4F2]">
-                      {item.title}
-                    </h3>
-                    <p className="text-sm text-zinc-600 dark:text-[#A1A1AA] leading-relaxed">
-                      {item.detail}
-                    </p>
-                  </SpotlightCard>
-                </MotionReveal>
-              );
-            })}
-          </div>
-
-          <div className="p-6 sm:p-8 rounded-xl bg-[#09090B] dark:bg-[#111317] border border-[#09090B] dark:border-[#F4F4F2]/12 text-[#F4F4F2] flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-            <div className="space-y-1.5 max-w-2xl">
-              <div className="inline-flex items-center gap-2 font-mono text-[11px] text-[#B8F34A] uppercase tracking-wider">
-                <Factory className="w-3.5 h-3.5" />
-                <span>Factories · Dealers · Repair Workshops</span>
-              </div>
-              <h2 className="font-editorial text-2xl sm:text-3xl font-medium tracking-tight">
-                Have unused spares sitting in your store room?
+              <h2 className="font-kinetic font-black uppercase tracking-tight leading-[0.94] indiq-hero-heading text-4xl sm:text-5xl lg:text-6xl">
+                ENGINEERED FOR FAST RECOVERY.
               </h2>
-              <p className="text-sm text-zinc-400">
-                Upload a quick CSV, spreadsheet, or photo of your stock register to help nearby plants
-                restart stopped lines and turn dead stock into immediate revenue.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <Button variant="signal" size="lg" onClick={() => onNavigate('pilot')}>
-                Upload Stock List
-                <ArrowRight className="w-4 h-4" />
-              </Button>
-              <Button
-                variant="secondary"
-                size="lg"
-                onClick={() => onNavigate('discover')}
-                className="bg-transparent border-zinc-700 text-[#F4F4F2] hover:border-[#B8F34A]"
-              >
-                Search Spares Now
-              </Button>
-            </div>
-          </div>
-        </Container>
-      </section>
+            </FadeIn>
 
-      {/* Clean Minimal Business Footer */}
-      <footer className="border-t border-[#09090B]/10 dark:border-[#F4F4F2]/10 py-8">
-        <Container
-          size="wide"
-          className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-zinc-500 dark:text-[#A1A1AA]"
-        >
-          <div className="flex items-center gap-2.5">
-            <span className="font-display font-bold text-[#09090B] dark:text-[#F4F4F2]">INDIQ</span>
-            <span>·</span>
-            <span>Nearby Industrial Spare Parts &amp; Rapid Line-Down Recovery</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-4">
-            <button
-              type="button"
-              onClick={() => onNavigate('discover')}
-              className="hover:text-[#09090B] dark:hover:text-[#F4F4F2] cursor-pointer"
-            >
-              Find Spares
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('pilot')}
-              className="hover:text-[#09090B] dark:hover:text-[#F4F4F2] cursor-pointer"
-            >
-              Nearby Hub
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('suppliers')}
-              className="hover:text-[#09090B] dark:hover:text-[#F4F4F2] cursor-pointer"
-            >
-              Nearby Map
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('alerts')}
-              className="hover:text-[#09090B] dark:hover:text-[#F4F4F2] cursor-pointer"
-            >
-              Urgent Alerts
-            </button>
-          </div>
-        </Container>
-      </footer>
+            <div className="relative">
+              {CAPABILITY_STACK_CARDS.map((card, idx) => (
+                <StickyCapabilityCard
+                  key={card.index}
+                  card={card}
+                  index={idx}
+                  total={CAPABILITY_STACK_CARDS.length}
+                  onNavigate={onNavigate}
+                />
+              ))}
+            </div>
+          </Container>
+        </section>
+
+        {/* 5B. Ready-to-Pickup Spares Grid (Studio Photo + 2D Blueprint Toggle + Cart + Quote) */}
+        <section className="border-t border-white/10 pt-16 sm:pt-20">
+          <Container size="wide" className="space-y-10">
+            <FadeIn y={20} className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+              <div className="space-y-3 max-w-2xl">
+                <div className="font-mono text-xs uppercase tracking-[0.2em] text-[#B8F34A]">
+                  03 /{' '}
+                  {isStatewideDefault
+                    ? 'ALL 36 MAHARASHTRA DISTRICTS'
+                    : `NEAR ${locationLabel.toUpperCase()} · ${radiusKm} KM`}
+                </div>
+                <h2 className="font-kinetic font-black uppercase tracking-tight leading-[0.95] indiq-hero-heading text-3xl sm:text-5xl">
+                  READY-TO-PICKUP SPARES.
+                </h2>
+                <p className="text-sm sm:text-base text-[#A8B2BC] leading-relaxed">
+                  Toggle any card between its studio photograph and exact orthographic 2D dimension
+                  drawing before dispatching a runner.
+                </p>
+              </div>
+              <OutlinePillButton
+                label="Search All Spares"
+                onClick={() => onNavigate('discover')}
+                tone="dark"
+              />
+            </FadeIn>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {featuredNearbyParts.map(({ part, nearest, inRadiusCount }) => {
+                const deptMeta = PLANT_DEPARTMENT_META.find((d) => d.id === part.department);
+                return (
+                  <article
+                    key={part.id}
+                    className="rounded-2xl bg-[#14161A] border border-white/12 hover:border-[#B8F34A]/50 transition-colors overflow-hidden flex flex-col justify-between"
+                  >
+                    <div>
+                      <PartVisual part={part} className="w-full h-48" allowToggle />
+                      <div className="p-5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#98A2AD]">
+                          <span className="truncate">{deptMeta?.shortLabel ?? part.category}</span>
+                          <span className="shrink-0">{part.sku}</span>
+                        </div>
+                        <h3 className="font-display text-base font-bold text-[#F4F4F2] leading-snug">
+                          {part.name}
+                        </h3>
+                        <p className="text-xs font-mono text-[#A8B2BC] line-clamp-1">
+                          {part.dimensionsSummary}
+                        </p>
+
+                        {nearest ? (
+                          <div className="pt-2 flex items-center justify-between gap-2 text-xs">
+                            <div className="min-w-0">
+                              <div className="font-medium text-[#F4F4F2] truncate">
+                                {nearest.sup.industrialAreaName}
+                              </div>
+                              <div className="font-mono text-[11px] text-[#B8F34A] flex items-center gap-1 tabular-nums">
+                                <Clock className="w-3 h-3 shrink-0" />
+                                <span>
+                                  {isStatewideDefault
+                                    ? `${nearest.sup.district} · Ready stock`
+                                    : `~${nearest.km} km · ~${nearest.etaMins} min pickup`}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <div className="font-mono text-sm font-bold text-[#F4F4F2] tabular-nums">
+                                ₹{nearest.inv.unitPriceInr.toLocaleString('en-IN')}
+                              </div>
+                              <div className="font-mono text-[10px] text-[#98A2AD] tabular-nums">
+                                {isStatewideDefault
+                                  ? `${nearest.inv.quantity} ready`
+                                  : inRadiusCount > 0
+                                    ? `${inRadiusCount} within ${radiusKm} km`
+                                    : `${nearest.inv.quantity} ready`}
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="pt-2 text-xs text-[#98A2AD]">
+                            Available on request · Send quick RFQ
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="px-5 py-3.5 border-t border-white/10 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onInspectPart(part)}
+                        className="text-xs font-semibold text-[#B8F34A] hover:underline cursor-pointer"
+                      >
+                        Specs, 2D &amp; 3D →
+                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            addPartToCart(part, {
+                              quantity: 1,
+                              preferredSupplierId: nearest?.sup.id,
+                              preferredSupplierName: nearest?.sup.businessName,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#B8F34A]/40 bg-[#B8F34A]/15 text-[#B8F34A] text-xs font-semibold hover:bg-[#B8F34A]/25 transition cursor-pointer whitespace-nowrap"
+                          aria-label={`Add ${part.name} to procurement cart`}
+                        >
+                          <ShoppingCart className="w-3.5 h-3.5" />
+                          Cart
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenRfq(part)}
+                          className="px-3 py-1.5 rounded-md bg-[#B8F34A] text-[#09090B] text-xs font-semibold hover:brightness-95 transition cursor-pointer whitespace-nowrap"
+                        >
+                          Quote
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </Container>
+        </section>
+
+        {/* 5C. Live Interactive 36-District Stockist & Factory Map */}
+        <section className="border-t border-white/10 pt-16 sm:pt-20">
+          <Container size="wide" className="space-y-8">
+            <FadeIn y={20} className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+              <div className="space-y-3 max-w-2xl">
+                <div className="font-mono text-xs uppercase tracking-[0.2em] text-[#B8F34A]">
+                  04 / LIVE INDUSTRIAL COVERAGE
+                </div>
+                <h2 className="font-kinetic font-black uppercase tracking-tight leading-[0.95] indiq-hero-heading text-3xl sm:text-5xl">
+                  ALL 36 DISTRICTS ON ONE MAP.
+                </h2>
+                <p className="text-sm sm:text-base text-[#A8B2BC] leading-relaxed">
+                  Your GPS location and active search radius highlight automatically. Filter by any
+                  Maharashtra district or spare-part category with equal regional visibility.
+                </p>
+              </div>
+              <OutlinePillButton
+                label="Open Nearby Directory"
+                onClick={() => onNavigate('suppliers')}
+                tone="dark"
+              />
+            </FadeIn>
+
+            <div className="rounded-2xl bg-[#14161A] border border-white/12 overflow-hidden">
+              <div className="px-4 py-3.5 border-b border-white/10 bg-[#101216] flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[#98A2AD]">
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    FILTER MAP
+                  </span>
+                  <select
+                    aria-label="Filter map by district"
+                    value={mapDistrict}
+                    onChange={(e) => setMapDistrict(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-md bg-[#181B20] border border-white/15 text-xs text-[#F4F4F2]"
+                  >
+                    <option value="All">All 36 Districts</option>
+                    {MAHARASHTRA_DISTRICTS.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Filter map by spare part category"
+                    value={mapCategory}
+                    onChange={(e) => setMapCategory(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-md bg-[#181B20] border border-white/15 text-xs text-[#F4F4F2]"
+                  >
+                    <option value="All">All Spare Categories</option>
+                    {ALL_PART_CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+
+                  {(mapDistrict !== 'All' || mapCategory !== 'All') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMapDistrict('All');
+                        setMapCategory('All');
+                      }}
+                      className="font-mono text-[11px] text-[#B8F34A] hover:underline cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+
+                <div className="font-mono text-[11px] text-[#A8B2BC] tabular-nums">
+                  {isStatewideDefault
+                    ? `${filteredMapSuppliers.length} stockists across 36 districts`
+                    : `${nearbySuppliers.length} within ${radiusKm} km · ${filteredMapSuppliers.length} shown`}
+                </div>
+              </div>
+
+              <div className="p-3 sm:p-4">
+                <SupplierMap
+                  suppliers={filteredMapSuppliers}
+                  selectedDistrict={mapDistrict}
+                  darkMode
+                  onSelectDistrict={(d) => setMapDistrict(d)}
+                  onSelectSupplier={() => onNavigate('suppliers')}
+                  heightClass="h-[380px] sm:h-[460px]"
+                />
+              </div>
+            </div>
+          </Container>
+        </section>
+
+        {/* 5D. INDIQ Network & Self-Service Organization Onboarding */}
+        <section className="border-t border-white/10 pt-16 sm:pt-20">
+          <Container size="wide">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="p-7 sm:p-8 rounded-2xl bg-[#14161A] border border-white/12 flex flex-col justify-between gap-6">
+                <div className="space-y-3">
+                  <div className="inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[#B8F34A]">
+                    <Users className="w-3.5 h-3.5" />
+                    <span>INDIQ Industrial Network</span>
+                  </div>
+                  <h3 className="font-kinetic font-extrabold uppercase tracking-tight text-2xl sm:text-3xl text-[#F4F4F2]">
+                    Industry-only feed for urgent sourcing &amp; surplus stock.
+                  </h3>
+                  <p className="text-sm text-[#A8B2BC] leading-relaxed">
+                    Connect directly with plant maintenance leads, storekeepers, and verified MIDC
+                    suppliers across all 36 Maharashtra districts. Post line-down requests, list
+                    surplus spares, and exchange private quotes.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button variant="signal" size="md" onClick={() => onNavigate('network')}>
+                    Open INDIQ Network
+                    <ArrowRight className="w-4 h-4" />
+                  </Button>
+                  <Button variant="dark-outline" size="md" onClick={() => onNavigate('pilot')}>
+                    <Zap className="w-4 h-4" />
+                    Emergency Pickup Hub
+                  </Button>
+                </div>
+              </div>
+
+              <div className="p-7 sm:p-8 rounded-2xl bg-[#14161A] border border-white/12 flex flex-col justify-between gap-6">
+                <div className="space-y-3">
+                  <div className="inline-flex items-center gap-2 font-mono text-[11px] text-[#B8F34A] uppercase tracking-wider">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Self-Service Organization Onboarding</span>
+                  </div>
+                  <h3 className="font-kinetic font-extrabold uppercase tracking-tight text-2xl sm:text-3xl text-[#F4F4F2]">
+                    Register or claim your factory, dealer, or repair bay profile.
+                  </h3>
+                  <p className="text-sm text-[#A8B2BC] leading-relaxed">
+                    Publish your plant locations, machine capabilities, certifications, and surplus
+                    spares. Every new organization enters structured admin verification.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button variant="signal" size="md" onClick={() => onNavigate('register-org')}>
+                    <Factory className="w-4 h-4" />
+                    Register Organization
+                    <ArrowRight className="w-4 h-4" />
+                  </Button>
+                  <Button variant="dark-outline" size="md" onClick={() => onNavigate('parser')}>
+                    <FileSearch className="w-4 h-4" />
+                    Parse Spec / Stock Note
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </Container>
+        </section>
+      </div>
+
+      {/* ==================== 6. ANIMATIC FOOTER (NIETZSCHE-INSPIRED) ==================== */}
+      <AnimaticFooter
+        onNavigate={onNavigate}
+        onSelectDepartment={handleJumpDepartment}
+        onOpenDistrict={onOpenDistrict}
+        onOpenUrgent={() => onNavigate('alerts')}
+        verifiedCompanyCount={397}
+        districtCount={36}
+        catalogCount={catalogParts.length}
+      />
     </div>
   );
 }

@@ -19,6 +19,7 @@ import {
   Search,
   ShieldCheck,
   Sun,
+  Users,
   X,
   Zap,
 } from 'lucide-react';
@@ -37,6 +38,8 @@ export type CommandView =
   | 'districts'
   | 'surplus'
   | 'compare'
+  | 'network'
+  | 'register-org'
   | 'about'
   | 'auth'
   | 'workspace';
@@ -111,9 +114,9 @@ export function CommandPaletteModal({
       {
         id: 'nav-pilot',
         group: 'DISCOVER',
-        title: 'Cluster Pilot Hub (Bhosari / MIHAN)',
-        subtitle: 'Line-down 45m pickup holds, repair shops, messy register OCR & 3-stage rollout',
-        keywords: 'pilot bhosari chakan mihan hingna nagpur pune line down hold repair shop register',
+        title: 'Statewide Emergency Pickup Hub (36 Districts)',
+        subtitle: 'Line-down 45m pickup holds, repair shops, messy register OCR across all Maharashtra MIDCs',
+        keywords: 'emergency pickup hub midc maharashtra 36 districts line down hold repair shop register',
         icon: Zap,
         action: () => onNavigate('pilot'),
       },
@@ -184,6 +187,15 @@ export function CommandPaletteModal({
 
     const operateEntries: PaletteEntry[] = [
       {
+        id: 'nav-network',
+        group: 'DISCOVER',
+        title: 'INDIQ Industrial Network',
+        subtitle: 'Industry-only procurement feed, urgent sourcing, surplus & machinery posts across 36 districts',
+        keywords: 'network social feed community posts sourcing surplus machinery updates',
+        icon: Users,
+        action: () => onNavigate('network'),
+      },
+      {
         id: 'op-workspace',
         group: 'OPERATE',
         title: isSignedIn ? 'Buyer & Supplier Workspace' : 'Sign In / Procurement Workspace',
@@ -191,6 +203,15 @@ export function CommandPaletteModal({
         keywords: 'workspace dashboard buyer supplier rfq quotations orders inventory',
         icon: LayoutDashboard,
         action: () => onNavigate(isSignedIn ? 'workspace' : 'auth'),
+      },
+      {
+        id: 'op-register-org',
+        group: 'OPERATE',
+        title: 'Register / Claim Industrial Organization',
+        subtitle: 'Self-service factory, supplier, or repair workshop profile & verification intake',
+        keywords: 'register claim organization factory supplier workshop onboarding profile kyc',
+        icon: Building2,
+        action: () => onNavigate('register-org'),
       },
       {
         id: 'op-alerts',
@@ -277,11 +298,11 @@ export function CommandPaletteModal({
       {
         id: 'q-6205',
         group: 'Quick Part Searches',
-        title: '6205-2RS Deep Groove Bearing in Pune',
-        subtitle: '25 × 52 × 15 mm · Chakan / Pimpri-Chinchwad proximity',
-        keywords: '6205 bearing skf fag pune chakan 25x52x15',
+        title: '6205-2RS Deep Groove Bearing (All Districts)',
+        subtitle: '25 × 52 × 15 mm · Available across all 36 Maharashtra districts',
+        keywords: '6205 bearing skf fag maharashtra 25x52x15',
         icon: Search,
-        action: () => onSearchPart('6205 bearing urgently in Pune', 'Pune'),
+        action: () => onSearchPart('6205-2RS bearing', 'All'),
       },
       {
         id: 'q-motor',
@@ -312,15 +333,17 @@ export function CommandPaletteModal({
       },
     ];
 
-    const districtEntries: PaletteEntry[] = MAHARASHTRA_36_DISTRICTS.map((d) => ({
-      id: `dist-${d.district_id}`,
-      group: 'Maharashtra 36 Districts',
-      title: `${String(d.sequence_order).padStart(2, '0')}. ${d.district_name}`,
-      subtitle: `${d.division} Division · ${d.major_midc_zones.slice(0, 2).join(', ')}`,
-      keywords: `${d.district_name} ${d.former_or_alt_name ?? ''} ${d.division} ${d.major_midc_zones.join(' ')}`,
-      icon: MapPin,
-      action: () => onOpenDistrict(d.district_id),
-    }));
+    const districtEntries: PaletteEntry[] = [...MAHARASHTRA_36_DISTRICTS]
+      .sort((a, b) => a.district_name.localeCompare(b.district_name))
+      .map((d, idx) => ({
+        id: `dist-${d.district_id}`,
+        group: 'Maharashtra 36 Districts',
+        title: `${String(idx + 1).padStart(2, '0')}. ${d.district_name}`,
+        subtitle: `${d.division} Division · ${d.major_midc_zones.slice(0, 2).join(', ')}`,
+        keywords: `${d.district_name} ${d.former_or_alt_name ?? ''} ${d.division} ${d.major_midc_zones.join(' ')}`,
+        icon: MapPin,
+        action: () => onOpenDistrict(d.district_id),
+      }));
 
     const prefEntries: PaletteEntry[] = [
       {
@@ -559,7 +582,7 @@ export function CommandPaletteModal({
                 <span>ESC Dismiss</span>
               </div>
               <span className="tabular-nums">
-                {isAdmin ? 'Admin · Full Governance Access' : 'Nearby MIDC & MIHAN Spares'}
+                {isAdmin ? 'Admin · Full Governance Access' : 'All 36 Maharashtra Districts · Live Spares'}
               </span>
             </div>
           </motion.div>

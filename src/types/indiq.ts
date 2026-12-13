@@ -590,6 +590,157 @@ export interface ExpressHoldRecord {
   createdAt: string;
   updatedAt: string;
   isDemo?: boolean;
+  /** Masked representation returned on list responses (raw OTP is never leaked on GET) */
+  pickupOtpMasked?: string;
 }
+
+export type OrganizationType =
+  | 'manufacturer'
+  | 'oem'
+  | 'msme_factory'
+  | 'industrial_supplier'
+  | 'authorized_dealer'
+  | 'repair_shop'
+  | 'fabricator'
+  | 'logistics_warehouse';
+
+export type OrganizationVerificationStatus =
+  | 'unverified'
+  | 'pending_review'
+  | 'verified'
+  | 'rejected';
+
+export interface OrganizationLocation {
+  label: string;
+  district: string;
+  industrialArea: string;
+  address: string;
+  pincode: string;
+}
+
+export interface OrganizationProfile {
+  id: string;
+  ownerUid: string;
+  ownerEmail: string;
+  companyName: string;
+  organizationType: OrganizationType;
+  description: string;
+  district: string;
+  industrialArea: string;
+  website: string;
+  businessEmail: string;
+  businessPhone: string;
+  gstin?: string;
+  claimedCompanyId?: string;
+  locations: OrganizationLocation[];
+  capabilities: string[];
+  certifications: string[];
+  supplierCategories: string[];
+  documentationNotes: string;
+  verificationStatus: OrganizationVerificationStatus;
+  profileCompleteness: number;
+  createdAt: string;
+  updatedAt: string;
+  isDemo?: boolean;
+}
+
+export interface ProcurementCartItem {
+  id: string;
+  partId: string;
+  partSku: string;
+  partName: string;
+  category: PartCategory;
+  manufacturer: string;
+  unit: string;
+  quantity: number;
+  moq: number;
+  preferredSupplierId?: string;
+  preferredSupplierName?: string;
+  referencePriceInr: number;
+  availabilityLabel?: string;
+  notes: string;
+  addedAt: string;
+}
+
+export type NetworkPostType =
+  | 'update'
+  | 'product_launch'
+  | 'rfq_request'
+  | 'breakdown_help'
+  | 'capacity_available';
+
+export interface NetworkComment {
+  id: string;
+  postId: string;
+  authorUid: string;
+  authorName: string;
+  authorOrg: string;
+  body: string;
+  createdAt: string;
+  isClarification?: boolean;
+}
+
+export interface NetworkPost {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  authorOrg: string;
+  authorRole: UserRole;
+  authorVerified: boolean;
+  postType: NetworkPostType;
+  district: string;
+  industrialArea: string;
+  industryCategory: string;
+  title: string;
+  body: string;
+  linkedPartId?: string;
+  linkedPartSku?: string;
+  linkedRfqNumber?: string;
+  likesCount: number;
+  likedBy: string[];
+  bookmarkedBy: string[];
+  comments: NetworkComment[];
+  reportedCount: number;
+  reportReasons: string[];
+  status: 'published' | 'flagged' | 'removed';
+  isDemo?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AppNotification {
+  id: string;
+  recipientUid: string;
+  category: 'rfq' | 'quotation' | 'order' | 'network' | 'verification' | 'express_hold' | 'system';
+  title: string;
+  message: string;
+  actionView?: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export type DemoRoleId =
+  | 'industrial_buyer'
+  | 'procurement_manager'
+  | 'supplier'
+  | 'manufacturer'
+  | 'repair_shop'
+  | 'org_admin'
+  | 'platform_admin_sandbox';
+
+export interface DemoAccountProfile {
+  roleId: DemoRoleId;
+  username: string;
+  demoPasscode: string;
+  displayName: string;
+  roleLabel: string;
+  workspaceRole: UserRole;
+  organizationName: string;
+  district: string;
+  industrialArea: string;
+  capabilitiesSummary: string;
+}
+
+
 
 

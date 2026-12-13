@@ -1,5 +1,15 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  GoogleAuthProvider,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -11,6 +21,25 @@ export const googleAuthProvider = new GoogleAuthProvider();
 export const BOOTSTRAPPED_ADMIN_EMAIL = '134shubhamyadav@gmail.com';
 
 export const signInWithGoogle = () => signInWithPopup(auth, googleAuthProvider);
+export const signInWithEmail = (email: string, password: string) =>
+  signInWithEmailAndPassword(auth, email.trim(), password);
+export const registerWithEmail = async (email: string, password: string, displayName: string) => {
+  const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  if (displayName.trim()) {
+    await updateProfile(credential.user, { displayName: displayName.trim() });
+  }
+  try {
+    await sendEmailVerification(credential.user);
+  } catch {
+    // Non-fatal if SMTP/quota throttles verification resend immediately
+  }
+  return credential;
+};
+export const resetPasswordEmail = (email: string) => sendPasswordResetEmail(auth, email.trim());
+export const resendVerificationEmail = async () => {
+  if (!auth.currentUser) throw new Error('No authenticated user.');
+  return sendEmailVerification(auth.currentUser);
+};
 export const logOut = () => signOut(auth);
 
 export enum OperationType {

@@ -24,8 +24,8 @@ interface MessyInventoryImporterProps {
 }
 
 export function MessyInventoryImporter({
-  defaultDistrict = 'Pune',
-  defaultArea = 'Pimpri-Chinchwad / Bhosari MIDC',
+  defaultDistrict = 'Ahilyanagar',
+  defaultArea = 'MIDC Industrial Area',
   defaultOrgName,
   defaultSupplierType = 'participating_factory',
   onPublished,
@@ -34,6 +34,7 @@ export function MessyInventoryImporter({
     user,
     profile,
     catalogParts,
+    suppliers,
     addInventoryRecord,
     addSessionDemoInventory,
     notify,
@@ -46,7 +47,7 @@ export function MessyInventoryImporter({
   const [imageFileName, setImageFileName] = useState<string | null>(null);
 
   const [storeName, setStoreName] = useState(
-    defaultOrgName || profile?.organizationName || 'Bhosari Unit #4 Maintenance Stores [Demo]'
+    defaultOrgName || profile?.organizationName || 'Plant Maintenance Stores [Demo]'
   );
   const [supplierType, setSupplierType] = useState<SupplierProfile['entityType']>(defaultSupplierType);
   const [district, setDistrict] = useState(profile?.district || defaultDistrict);
@@ -177,12 +178,10 @@ export function MessyInventoryImporter({
           .map((item, idx) => {
             const part = catalogParts.find((p) => p.id === item.matchedPartId);
             if (!part) return null;
+            const districtSupplier = suppliers.find((s) => s.district === district);
             return {
               id: `inv-session-${Date.now()}-${idx}`,
-              supplierId:
-                district === 'Nagpur'
-                  ? 'sup-demo-mihan-rep-01'
-                  : 'sup-demo-bhosari-fac-19',
+              supplierId: districtSupplier?.id || suppliers[0]?.id || 'sup-demo-session-local',
               supplierName: `${storeName.trim()} [Live Session Import]`,
               supplierType,
               partId: part.id,

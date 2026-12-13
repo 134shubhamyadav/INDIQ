@@ -12,9 +12,11 @@ import {
   MapPin,
   Ruler,
   Search,
+  ShoppingCart,
   Wrench,
   Zap,
 } from 'lucide-react';
+import { useCart } from '../context/CartContext';
 import { useIndiq } from '../context/IndiqContext';
 import { useUserLocation } from '../context/LocationContext';
 import { runMultiStagePartMatching } from '../lib/matchingEngine';
@@ -85,21 +87,26 @@ export function PartDiscoveryView({
     toggleComparePart,
   } = useIndiq();
 
+  const { addPartToCart } = useCart();
   const {
     lat,
     lng,
     label: locationLabel,
+    district: userDistrict,
+    source: locationSource,
     radiusKm,
     setRadiusKm,
     estimatePickupMinutes,
   } = useUserLocation();
+
+  const isStatewideDefault = locationSource === 'default' && userDistrict === 'All';
 
   const [queryInput, setQueryInput] = useState(initialQuery);
   const [activeQuery, setActiveQuery] = useState(initialQuery);
   const [department, setDepartment] = useState<PlantDepartment | 'All'>(initialDepartment);
   const [category, setCategory] = useState<PartCategory | 'All'>('All');
   const [district, setDistrict] = useState<string>(initialDistrict);
-  const [nearbyOnly, setNearbyOnly] = useState<boolean>(true);
+  const [nearbyOnly, setNearbyOnly] = useState<boolean>(() => !isStatewideDefault);
   const [surplusOnly, setSurplusOnly] = useState<boolean>(surplusOnlyDefault);
   const [sourceFilter, setSourceFilter] = useState<'all' | 'surplus' | 'dealers' | 'repair_shops'>(
     surplusOnlyDefault ? 'surplus' : 'all'
@@ -108,6 +115,10 @@ export function PartDiscoveryView({
 
   const [intent, setIntent] = useState<ParsedSearchIntent | null>(null);
   const [results, setResults] = useState<PartMatchResult[]>([]);
+
+  useEffect(() => {
+    setNearbyOnly(!isStatewideDefault);
+  }, [isStatewideDefault]);
 
   useEffect(() => {
     setQueryInput(initialQuery);
@@ -125,6 +136,8 @@ export function PartDiscoveryView({
     }
   }, [initialDistrict]);
 
+  const effectiveNearbyOnly = nearbyOnly && !isStatewideDefault;
+
   useEffect(() => {
     setSurplusOnly(surplusOnlyDefault);
     setSourceFilter(surplusOnlyDefault ? 'surplus' : 'all');
@@ -140,7 +153,7 @@ export function PartDiscoveryView({
           query: activeQuery,
           departmentFilter: department,
           categoryFilter: category,
-          districtFilter: nearbyOnly ? 'All' : district,
+          districtFilter: effectiveNearbyOnly ? 'All' : district,
           originLat: lat,
           originLng: lng,
           parts: catalogParts,
@@ -158,7 +171,7 @@ export function PartDiscoveryView({
             body: JSON.stringify({
               query: activeQuery,
               category,
-              district: nearbyOnly ? 'All' : district,
+              district: effectiveNearbyOnly ? 'All' : district,
               maxResults: 60,
             }),
           });
@@ -189,7 +202,7 @@ export function PartDiscoveryView({
     return () => {
       cancelled = true;
     };
-  }, [activeQuery, department, category, district, nearbyOnly, lat, lng, catalogParts, suppliers, inventory]);
+  }, [activeQuery, department, category, district, effectiveNearbyOnly, lat, lng, catalogParts, suppliers, inventory]);
 
   const matchesSourceFilter = (offer: NearbySupplierOffer) => {
     if (surplusOnly || sourceFilter === 'surplus') return offer.isSurplus;
@@ -219,7 +232,7 @@ export function PartDiscoveryView({
         if (surplusOnly || sourceFilter !== 'all') {
           if (r.sourceMatchedOffers.length === 0) return false;
         }
-        if (nearbyOnly) {
+        if (effectiveNearbyOnly) {
           return r.radiusOffers.length > 0;
         }
         return true;
@@ -230,16 +243,18 @@ export function PartDiscoveryView({
         }
         return (a.closestKm ?? 9999) - (b.closestKm ?? 9999);
       });
-  }, [results, radiusKm, nearbyOnly, surplusOnly, sourceFilter, activeQuery]);
+  }, [results, radiusKm, effectiveNearbyOnly, surplusOnly, sourceFilter, activeQuery]);
 
-  // Calculate unique sellers inside the current radius for the location bar
+  // Calculate unique sellers inside the current radius (or statewide across all 36 districts)
   const nearbySellerCount = useMemo(() => {
     const ids = new Set<string>();
     enrichedResults.forEach((r) => {
-      (nearbyOnly ? r.radiusOffers : r.sourceMatchedOffers).forEach((o) => ids.add(o.supplierId));
+      (effectiveNearbyOnly ? r.radiusOffers : r.sourceMatchedOffers).forEach((o) =>
+        ids.add(o.supplierId)
+      );
     });
     return ids.size;
-  }, [enrichedResults, nearbyOnly]);
+  }, [enrichedResults, effectiveNearbyOnly]);
 
   // Nearest expansion suggestion if strict radius yields 0 items
   const closestAvailableKm = useMemo(() => {
@@ -262,7 +277,11 @@ export function PartDiscoveryView({
       {/* Live GPS & 5–100 km Nearby Radius Control */}
       <LocationRadiusBar
         nearbyCount={nearbySellerCount}
-        nearbyLabel={`local sellers within ${radiusKm} km`}
+        nearbyLabel={
+          isStatewideDefault
+            ? 'active sellers across all 36 Maharashtra districts'
+            : `local sellers within ${radiusKm} km`
+        }
       />
 
       {/* Header & Search */}
@@ -410,14 +429,22 @@ export function PartDiscoveryView({
             <button
               type="button"
               onClick={() => setNearbyOnly((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                nearbyOnly
+              disabled={isStatewideDefault}
+              title={
+                isStatewideDefault
+                  ? 'Detect GPS or choose any district above to filter by 5–100 km radius'
+                  : undefined
+              }
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
+                isStatewideDefault ? 'opacity-70 cursor-default' : 'cursor-pointer'
+              } ${
+                effectiveNearbyOnly
                   ? 'border-[#09090B] dark:border-[#B8F34A] bg-zinc-100 dark:bg-[#B8F34A]/15 text-[#09090B] dark:text-[#B8F34A]'
                   : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] text-zinc-600 dark:text-zinc-400'
               }`}
             >
               <MapPin className="w-3.5 h-3.5" />
-              {nearbyOnly ? `Within ${radiusKm} km only` : 'Showing all Maharashtra'}
+              {effectiveNearbyOnly ? `Within ${radiusKm} km only` : 'All 36 Maharashtra districts'}
             </button>
           </div>
 
@@ -624,6 +651,21 @@ export function PartDiscoveryView({
                           <Bookmark className="w-3.5 h-3.5" />
                         )}
                         {isSaved ? 'Saved' : 'Save'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const bestOffer = visibleOffers[0];
+                          addPartToCart(part, {
+                            quantity: 1,
+                            preferredSupplierId: bestOffer?.supplierId,
+                            preferredSupplierName: bestOffer?.supplierName,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#09090B]/20 dark:border-[#B8F34A]/40 bg-[#B8F34A]/20 dark:bg-[#B8F34A]/15 text-[#09090B] dark:text-[#B8F34A] hover:bg-[#B8F34A]/35 text-xs font-semibold whitespace-nowrap cursor-pointer"
+                      >
+                        <ShoppingCart className="w-3.5 h-3.5" />
+                        Add to Cart
                       </button>
                       <button
                         type="button"

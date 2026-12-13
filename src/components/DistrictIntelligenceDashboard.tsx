@@ -46,7 +46,9 @@ import type {
   MaharashtraQualitySummary,
   MidcIndustrialAreaRecord,
 } from '../types/maharashtraDb';
+import type { LegacyColumnDef } from '@tanstack/react-table/legacy';
 import { INDUSTRIAL_VERIFICATION_LABELS } from '../types/maharashtraDb';
+import { DataTable } from './DataTable';
 import { MaharashtraQualityDashboardPanel } from './MaharashtraQualityDashboardPanel';
 
 interface DistrictWithProgress extends MaharashtraDistrictMaster {
@@ -107,7 +109,7 @@ export function DistrictIntelligenceDashboard({
 
   const [loading, setLoading] = useState(true);
   const [overviewData, setOverviewData] = useState<OverviewApiResponse | null>(null);
-  const [selectedDistrictId, setSelectedDistrictId] = useState<string>(initialDistrictId || 'mh-pune');
+  const [selectedDistrictId, setSelectedDistrictId] = useState<string>(initialDistrictId || 'mh-ahilyanagar');
   const [detailData, setDetailData] = useState<DistrictDetailApiResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
@@ -127,6 +129,7 @@ export function DistrictIntelligenceDashboard({
   const [phaseFilter, setPhaseFilter] = useState<'all' | '1' | '2' | '3'>('all');
   const [districtSearch, setDistrictSearch] = useState('');
   const [companySearch, setCompanySearch] = useState('');
+  const [companyViewMode, setCompanyViewMode] = useState<'table' | 'cards'>('table');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [sizeFilter, setSizeFilter] = useState('All');
   const [detailSubTab, setDetailSubTab] = useState<'companies' | 'report' | 'duplicates' | 'import'>('companies');
@@ -251,19 +254,21 @@ export function DistrictIntelligenceDashboard({
   const filteredDistricts = useMemo(() => {
     if (!overviewData) return [];
     const q = districtSearch.trim().toLowerCase();
-    return overviewData.districts.filter((d) => {
-      if (phaseFilter !== 'all' && String(d.phase) !== phaseFilter) return false;
-      if (
-        q &&
-        !d.district_name.toLowerCase().includes(q) &&
-        !(d.former_or_alt_name ?? '').toLowerCase().includes(q) &&
-        !d.division.toLowerCase().includes(q) &&
-        !d.major_midc_zones.some((z) => z.toLowerCase().includes(q))
-      ) {
-        return false;
-      }
-      return true;
-    });
+    return overviewData.districts
+      .filter((d) => {
+        if (phaseFilter !== 'all' && String(d.phase) !== phaseFilter) return false;
+        if (
+          q &&
+          !d.district_name.toLowerCase().includes(q) &&
+          !(d.former_or_alt_name ?? '').toLowerCase().includes(q) &&
+          !d.division.toLowerCase().includes(q) &&
+          !d.major_midc_zones.some((z) => z.toLowerCase().includes(q))
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => a.district_name.localeCompare(b.district_name));
   }, [overviewData, phaseFilter, districtSearch]);
 
   const districtCategories = useMemo(() => {
@@ -951,7 +956,7 @@ export function DistrictIntelligenceDashboard({
                             className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-xs"
                           />
                         </div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Filter className="w-3.5 h-3.5 text-zinc-400" />
                           <select
                             value={categoryFilter}
@@ -975,9 +980,111 @@ export function DistrictIntelligenceDashboard({
                               </option>
                             ))}
                           </select>
+                          <div className="inline-flex rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#09090B] p-0.5 text-[11px] font-semibold">
+                            <button
+                              type="button"
+                              onClick={() => setCompanyViewMode('table')}
+                              className={`px-2 py-1 rounded-md cursor-pointer ${
+                                companyViewMode === 'table'
+                                  ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B]'
+                                  : 'text-zinc-500'
+                              }`}
+                            >
+                              Table
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCompanyViewMode('cards')}
+                              className={`px-2 py-1 rounded-md cursor-pointer ${
+                                companyViewMode === 'cards'
+                                  ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B]'
+                                  : 'text-zinc-500'
+                              }`}
+                            >
+                              Cards
+                            </button>
+                          </div>
                         </div>
                       </div>
 
+                      {companyViewMode === 'table' ? (
+                        <div className="p-3">
+                          <DataTable<IndustrialCompanyRecord>
+                            data={filteredCompanies}
+                            searchPlaceholder="Quick filter rows in table..."
+                            initialPageSize={10}
+                            caption={`Verified industrial companies in ${detailData.district.district_name}`}
+                            columns={
+                              [
+                                {
+                                  accessorKey: 'company_name',
+                                  header: 'Company',
+                                  cell: ({ row }) => (
+                                    <div className="min-w-[180px]">
+                                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
+                                        {row.original.company_name}
+                                      </div>
+                                      <div className="text-[11px] text-zinc-500 truncate max-w-[260px]">
+                                        {row.original.industrial_area || row.original.city}
+                                      </div>
+                                    </div>
+                                  ),
+                                },
+                                {
+                                  accessorKey: 'business_category',
+                                  header: 'Category',
+                                  cell: ({ row }) => (
+                                    <div>
+                                      <div className="text-zinc-800 dark:text-zinc-200">
+                                        {row.original.business_category}
+                                      </div>
+                                      <div className="text-[10px] text-zinc-500">
+                                        {row.original.manufacturing_or_trading}
+                                      </div>
+                                    </div>
+                                  ),
+                                },
+                                {
+                                  accessorKey: 'verification_level',
+                                  header: 'Level',
+                                  cell: ({ row }) => (
+                                    <span className="font-mono text-[11px] font-semibold text-[#09090B] dark:text-[#B8F34A]">
+                                      L{row.original.verification_level}
+                                    </span>
+                                  ),
+                                },
+                                {
+                                  accessorKey: 'enterprise_size',
+                                  header: 'Size',
+                                },
+                                {
+                                  accessorKey: 'operating_status',
+                                  header: 'Status',
+                                },
+                                {
+                                  id: 'actions',
+                                  header: 'Evidence',
+                                  enableSorting: false,
+                                  cell: ({ row }) => (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        setInspectCompany(row.original);
+                                        setReverifyLevel(row.original.verification_level);
+                                        setReverifyNotes(row.original.evidence_notes);
+                                      }}
+                                      className="px-2.5 py-1 rounded bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                                    >
+                                      Inspect
+                                    </button>
+                                  ),
+                                },
+                              ] as Array<LegacyColumnDef<IndustrialCompanyRecord, any>>
+                            }
+                          />
+                        </div>
+                      ) : (
                       <div className="divide-y divide-zinc-200 dark:divide-zinc-800 max-h-[600px] overflow-y-auto">
                         {filteredCompanies.map((comp) => (
                           <div
@@ -1047,6 +1154,7 @@ export function DistrictIntelligenceDashboard({
                           </div>
                         ))}
                       </div>
+                      )}
                     </>
                   )}
                 </div>

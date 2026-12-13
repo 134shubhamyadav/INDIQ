@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useIndiq } from '../context/IndiqContext';
 import { MAHARASHTRA_INDUSTRIAL_AREAS } from '../data/maharashtraAreas';
+import { apiFetch } from '../lib/apiClient';
 import { appendAuditLog } from '../lib/firestoreService';
 import type {
   CatalogPart,
@@ -122,9 +123,8 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
     setBroadcasting(true);
     try {
       const rfqNumber = `URG-MH-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
-      const res = await fetch('/api/alerts/broadcast', {
+      const res = await apiFetch('/api/alerts/broadcast', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           rfqNumber,
           factoryName: profile?.organizationName || user?.displayName || 'Maharashtra Factory Unit',
@@ -337,7 +337,7 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                     type="text"
                     value={prefs.ntfyTopic}
                     onChange={(e) => setPrefs({ ...prefs, ntfyTopic: e.target.value })}
-                    placeholder="indiq-pune-alerts"
+                    placeholder="indiq-maharashtra-alerts"
                     className="w-full px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-700 font-mono"
                   />
                   <p className="text-[11px] text-zinc-500">

@@ -287,6 +287,11 @@ export function disposeObject3D(root: THREE.Object3D): void {
         if (Array.isArray(orig)) orig.forEach((m) => m && materials.add(m));
         else materials.add(orig);
       }
+      if (mesh.userData?.highlightMaterial) {
+        const hl = mesh.userData.highlightMaterial as THREE.Material | THREE.Material[];
+        if (Array.isArray(hl)) hl.forEach((m) => m && materials.add(m));
+        else materials.add(hl);
+      }
     }
   });
 

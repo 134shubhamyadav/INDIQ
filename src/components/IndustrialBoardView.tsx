@@ -86,6 +86,7 @@ export function IndustrialBoardView({
 
   const [phaseFilter, setPhaseFilter] = useState<'all' | '1' | '2' | '3'>('all');
   const [divisionFilter, setDivisionFilter] = useState<string>('All');
+  const [districtFilterQuery, setDistrictFilterQuery] = useState('');
   const [quickInput, setQuickInput] = useState('');
 
   const [overview, setOverview] = useState<LiveOverviewPayload>({
@@ -187,12 +188,21 @@ export function IndustrialBoardView({
   );
 
   const visibleTableRows = useMemo(() => {
-    const base =
-      divisionFilter === 'All'
-        ? phaseFilteredRows
-        : phaseFilteredRows.filter((r) => r.division === divisionFilter);
-    return [...base].sort((a, b) => b.companies_imported - a.companies_imported).slice(0, 10);
-  }, [phaseFilteredRows, divisionFilter]);
+    const q = districtFilterQuery.trim().toLowerCase();
+    const base = phaseFilteredRows.filter((r) => {
+      if (divisionFilter !== 'All' && r.division !== divisionFilter) return false;
+      if (
+        q &&
+        !r.district_name.toLowerCase().includes(q) &&
+        !r.division.toLowerCase().includes(q) &&
+        !r.primary_midc.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+    return [...base].sort((a, b) => a.district_name.localeCompare(b.district_name));
+  }, [phaseFilteredRows, divisionFilter, districtFilterQuery]);
 
   const handleQuickPromptSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -472,7 +482,7 @@ export function IndustrialBoardView({
                   type="text"
                   value={quickInput}
                   onChange={(e) => setQuickInput(e.target.value)}
-                  placeholder="e.g. 6205 bearing, Pune, NMRV050..."
+                  placeholder="e.g. 6205 bearing, any MH district, NMRV050..."
                   aria-label="Enter part code or Maharashtra district name"
                   className="flex-1 min-w-0 px-2.5 py-1.5 bg-transparent text-xs text-[#F4F4F2] placeholder:text-[#A1A1AA] focus:outline-none"
                 />
@@ -516,31 +526,39 @@ export function IndustrialBoardView({
           <div className="flex items-center gap-2.5">
             <Building2 className="w-4 h-4 text-[#09090B] dark:text-[#B8F34A]" />
             <h2 className="font-editorial text-lg font-medium text-[#09090B] dark:text-[#F4F4F2]">
-              Top Maharashtra Industrial Corridors
+              All 36 Maharashtra Districts ({visibleTableRows.length} Shown · A–Z)
             </h2>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={districtFilterQuery}
+              onChange={(e) => setDistrictFilterQuery(e.target.value)}
+              placeholder="Filter any district or MIDC..."
+              aria-label="Filter districts or MIDC zones"
+              className="px-3 py-1.5 rounded-md bg-[#F4F4F2] dark:bg-[#18181B] border border-[#09090B]/10 dark:border-[#F4F4F2]/10 text-xs text-[#09090B] dark:text-[#F4F4F2] focus:outline-none focus:border-[#09090B] dark:focus:border-[#B8F34A]"
+            />
             <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#F4F4F2] dark:bg-[#18181B] border border-[#09090B]/10 dark:border-[#F4F4F2]/10 text-xs">
               <Filter className="w-3 h-3 text-zinc-500" />
               <select
                 value={divisionFilter}
                 onChange={(e) => setDivisionFilter(e.target.value)}
-                aria-label="Filter corridors by division"
+                aria-label="Filter districts by division"
                 className="bg-transparent focus:outline-none font-mono text-xs text-[#09090B] dark:text-[#F4F4F2] cursor-pointer"
               >
-                <option value="All" className="dark:bg-[#18181B]">All Divisions</option>
-                <option value="Pune" className="dark:bg-[#18181B]">Pune Division</option>
-                <option value="Konkan" className="dark:bg-[#18181B]">Konkan Division</option>
-                <option value="Nashik" className="dark:bg-[#18181B]">Nashik Division</option>
-                <option value="Chhatrapati Sambhajinagar" className="dark:bg-[#18181B]">Sambhajinagar Division</option>
+                <option value="All" className="dark:bg-[#18181B]">All 6 Divisions</option>
                 <option value="Amravati" className="dark:bg-[#18181B]">Amravati Division</option>
+                <option value="Chhatrapati Sambhajinagar" className="dark:bg-[#18181B]">Chhatrapati Sambhajinagar Division</option>
+                <option value="Konkan" className="dark:bg-[#18181B]">Konkan Division</option>
                 <option value="Nagpur" className="dark:bg-[#18181B]">Nagpur Division</option>
+                <option value="Nashik" className="dark:bg-[#18181B]">Nashik Division</option>
+                <option value="Pune" className="dark:bg-[#18181B]">Pune Division</option>
               </select>
             </div>
 
             <Button variant="primary" size="sm" onClick={() => onNavigate('districts')}>
-              View All 36
+              Open Registry
               <ArrowUpRight className="w-3.5 h-3.5" />
             </Button>
           </div>

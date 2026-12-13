@@ -306,6 +306,105 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["districtId", "sourceLabel", "triggeredByEmail", "totalRows", "insertedCount", "updatedCount", "duplicateFlaggedCount", "rejectedCount", "status", "createdAt"]
+    },
+    "Organization": {
+      "title": "Organization",
+      "description": "Self-service industrial organization profile with multi-location support and admin-controlled verification status.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "legalName": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "orgType": { "type": "string", "enum": ["factory_plant", "supplier_dealer", "oem_manufacturer", "repair_workshop", "logistics_partner"] },
+        "primaryDistrict": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "primaryIndustrialArea": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "website": { "type": "string", "maxLength": 300 },
+        "gstinOrUdyamNote": { "type": "string", "maxLength": 120 },
+        "claimedCompanyId": { "type": "string", "maxLength": 128 },
+        "capabilitiesSummary": { "type": "string", "maxLength": 600 },
+        "certificationsSummary": { "type": "string", "maxLength": 400 },
+        "verificationStatus": { "type": "string", "enum": ["unverified", "pending_review", "verified", "rejected"] },
+        "completenessScore": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "ownerUid", "legalName", "orgType", "primaryDistrict", "primaryIndustrialArea", "website", "gstinOrUdyamNote", "claimedCompanyId", "capabilitiesSummary", "certificationsSummary", "verificationStatus", "completenessScore", "isPublic", "createdAt", "updatedAt"]
+    },
+    "ProcurementCart": {
+      "title": "ProcurementCart",
+      "description": "User-private persistent B2B procurement cart synced across devices and login sessions.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deliveryDistrict": { "type": "string", "maxLength": 80 },
+        "deliveryIndustrialArea": { "type": "string", "maxLength": 140 },
+        "itemsJson": { "type": "string", "maxLength": 32000 },
+        "itemCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "deliveryDistrict", "deliveryIndustrialArea", "itemsJson", "itemCount", "updatedAt"]
+    },
+    "NetworkPost": {
+      "title": "NetworkPost",
+      "description": "Industry-focused post on the INDIQ Industrial Network (RFQs, breakdown help, surplus alerts, product launches).",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorOrg": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "postType": { "type": "string", "enum": ["product_launch", "new_machinery", "rfq_discussion", "surplus_alert", "breakdown_help", "procurement_update", "industry_announcement"] },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "industryCategory": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 180 },
+        "body": { "type": "string", "minLength": 6, "maxLength": 3000 },
+        "linkedPartId": { "type": "string", "maxLength": 128 },
+        "linkedRfqNumber": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["published", "flagged", "removed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "authorName", "authorOrg", "postType", "district", "industryCategory", "title", "body", "linkedPartId", "linkedRfqNumber", "status", "createdAt", "updatedAt"]
+    },
+    "NetworkComment": {
+      "title": "NetworkComment",
+      "description": "Clarification or engineering reply on an INDIQ Network post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorOrg": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorUid", "authorName", "authorOrg", "body", "createdAt"]
+    },
+    "NetworkFollow": {
+      "title": "NetworkFollow",
+      "description": "User-to-organization follow subscription on the INDIQ Industrial Network.",
+      "type": "object",
+      "properties": {
+        "followerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetOrgName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["followerUid", "targetOrgName", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User-private operational notification for RFQs, quotes, orders, verification, and network activity.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["rfq", "quotation", "order", "network", "verification", "express_hold", "system"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 2, "maxLength": 600 },
+        "actionView": { "type": "string", "maxLength": 60 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "category", "title", "message", "actionView", "isRead", "createdAt"]
     }
   },
   "firestore": {
@@ -368,6 +467,30 @@
     "/districtImportJobs/{jobId}": {
       "schema": { "$ref": "#/entities/DistrictImportJob" },
       "description": "Append-only admin audit log of district CSV/research import batches."
+    },
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Self-service industrial organizations with strict admin-only verification upgrades."
+    },
+    "/procurementCarts/{uid}": {
+      "schema": { "$ref": "#/entities/ProcurementCart" },
+      "description": "User-private persistent B2B procurement cart."
+    },
+    "/networkPosts/{postId}": {
+      "schema": { "$ref": "#/entities/NetworkPost" },
+      "description": "INDIQ Industrial Network posts scoped to published status or author/admin."
+    },
+    "/networkPosts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/NetworkComment" },
+      "description": "Comments and technical clarifications under an INDIQ Network post."
+    },
+    "/networkFollows/{followId}": {
+      "schema": { "$ref": "#/entities/NetworkFollow" },
+      "description": "User-private follow list for organizations on INDIQ Network."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User-private operational notifications."
     }
   }
 }

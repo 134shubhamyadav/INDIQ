@@ -419,9 +419,11 @@ function buildScrewConveyor(mats: IndustrialMaterialPalette): THREE.Group {
 
   // U-shaped open-top stainless trough with top flange lips & discharge chute
   const trough = new THREE.Group();
+  const troughMat = mats.stainlessSteel.clone();
+  troughMat.side = THREE.DoubleSide;
   const halfCyl = new THREE.Mesh(
     new THREE.CylinderGeometry(0.56, 0.56, 2.7, 28, 1, true, Math.PI, Math.PI),
-    mats.stainlessSteel
+    troughMat
   );
   halfCyl.rotation.z = Math.PI / 2;
   const sideWallF = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.32, 0.05), mats.stainlessSteel);

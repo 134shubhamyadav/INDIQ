@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useIndiq } from '../context/IndiqContext';
+import { apiFetch } from '../lib/apiClient';
 import type {
   CatalogPart,
   ExpressHoldRecord,
@@ -51,10 +52,7 @@ export function ExpressHoldModal({
   const [baselineCourierHours, setBaselineCourierHours] = useState<number>(18);
   const [pickupMode, setPickupMode] = useState<'self_pickup_runner' | 'local_tempo_porter'>('self_pickup_runner');
   const [requesterOrg, setRequesterOrg] = useState(
-    profile?.organizationName ||
-      (offer.district === 'Pune'
-        ? 'Bhosari Sector-7 Auto Ancillary Unit'
-        : 'MIHAN Precision Component Unit, Nagpur')
+    profile?.organizationName || `${offer.district} Industrial Maintenance Unit`
   );
   const [requesterContact, setRequesterContact] = useState(profile?.phone || 'Plant Maintenance Desk');
   const [machineLineNote, setMachineLineNote] = useState(
@@ -79,9 +77,8 @@ export function ExpressHoldModal({
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      const res = await fetch('/api/express-holds', {
+      const res = await apiFetch('/api/express-holds', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           partId: part.id,
           partSku: part.sku,
@@ -123,9 +120,8 @@ export function ExpressHoldModal({
     setUpdatingStatus(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/express-holds/${encodeURIComponent(activeHold.id)}`, {
+      const res = await apiFetch(`/api/express-holds/${encodeURIComponent(activeHold.id)}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status: nextStatus,
           pickupOtp: nextStatus === 'picked_up_line_restored' ? otpInput : undefined,

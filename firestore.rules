@@ -402,6 +402,117 @@ service cloud.firestore {
       data.createdAt is timestamp;
     }
 
+    function isValidOrganization(data) {
+      return data.keys().hasAll([
+        'orgId', 'ownerUid', 'legalName', 'orgType', 'primaryDistrict',
+        'primaryIndustrialArea', 'website', 'gstinOrUdyamNote', 'claimedCompanyId',
+        'capabilitiesSummary', 'certificationsSummary', 'verificationStatus',
+        'completenessScore', 'isPublic', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'orgId', 'ownerUid', 'legalName', 'orgType', 'primaryDistrict',
+        'primaryIndustrialArea', 'website', 'gstinOrUdyamNote', 'claimedCompanyId',
+        'capabilitiesSummary', 'certificationsSummary', 'verificationStatus',
+        'completenessScore', 'isPublic', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.orgId) &&
+      isValidId(data.ownerUid) &&
+      isNonEmptyStr(data.legalName, 200) &&
+      data.orgType is string && data.orgType in ['factory_plant', 'supplier_dealer', 'oem_manufacturer', 'repair_workshop', 'logistics_partner'] &&
+      isNonEmptyStr(data.primaryDistrict, 80) &&
+      isNonEmptyStr(data.primaryIndustrialArea, 140) &&
+      isOptStr(data.website, 300) &&
+      isOptStr(data.gstinOrUdyamNote, 120) &&
+      isOptStr(data.claimedCompanyId, 128) &&
+      isOptStr(data.capabilitiesSummary, 600) &&
+      isOptStr(data.certificationsSummary, 400) &&
+      data.verificationStatus is string && data.verificationStatus in ['unverified', 'pending_review', 'verified', 'rejected'] &&
+      data.completenessScore is number && data.completenessScore >= 0 && data.completenessScore <= 100 &&
+      data.isPublic is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidProcurementCart(data) {
+      return data.keys().hasAll([
+        'ownerUid', 'deliveryDistrict', 'deliveryIndustrialArea', 'itemsJson', 'itemCount', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerUid', 'deliveryDistrict', 'deliveryIndustrialArea', 'itemsJson', 'itemCount', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerUid) &&
+      isOptStr(data.deliveryDistrict, 80) &&
+      isOptStr(data.deliveryIndustrialArea, 140) &&
+      isOptStr(data.itemsJson, 32000) &&
+      data.itemCount is number && data.itemCount >= 0 && data.itemCount <= 200 &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidNetworkPost(data) {
+      return data.keys().hasAll([
+        'authorUid', 'authorName', 'authorOrg', 'postType', 'district',
+        'industryCategory', 'title', 'body', 'linkedPartId', 'linkedRfqNumber',
+        'status', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'authorUid', 'authorName', 'authorOrg', 'postType', 'district',
+        'industryCategory', 'title', 'body', 'linkedPartId', 'linkedRfqNumber',
+        'status', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.authorUid) &&
+      isNonEmptyStr(data.authorName, 120) &&
+      isNonEmptyStr(data.authorOrg, 160) &&
+      data.postType is string && data.postType in ['product_launch', 'new_machinery', 'rfq_discussion', 'surplus_alert', 'breakdown_help', 'procurement_update', 'industry_announcement'] &&
+      isNonEmptyStr(data.district, 80) &&
+      isNonEmptyStr(data.industryCategory, 100) &&
+      isNonEmptyStr(data.title, 180) &&
+      isNonEmptyStr(data.body, 3000) &&
+      isOptStr(data.linkedPartId, 128) &&
+      isOptStr(data.linkedRfqNumber, 40) &&
+      data.status is string && data.status in ['published', 'flagged', 'removed'] &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidNetworkComment(data) {
+      return data.keys().hasAll([
+        'postId', 'authorUid', 'authorName', 'authorOrg', 'body', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'postId', 'authorUid', 'authorName', 'authorOrg', 'body', 'createdAt'
+      ]) &&
+      isValidId(data.postId) &&
+      isValidId(data.authorUid) &&
+      isNonEmptyStr(data.authorName, 120) &&
+      isNonEmptyStr(data.authorOrg, 160) &&
+      isNonEmptyStr(data.body, 1500) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidNetworkFollow(data) {
+      return data.keys().hasAll(['followerUid', 'targetOrgName', 'createdAt']) &&
+      data.keys().hasOnly(['followerUid', 'targetOrgName', 'createdAt']) &&
+      isValidId(data.followerUid) &&
+      isNonEmptyStr(data.targetOrgName, 160) &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+        'recipientUid', 'category', 'title', 'message', 'actionView', 'isRead', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'recipientUid', 'category', 'title', 'message', 'actionView', 'isRead', 'createdAt'
+      ]) &&
+      isValidId(data.recipientUid) &&
+      data.category is string && data.category in ['rfq', 'quotation', 'order', 'network', 'verification', 'express_hold', 'system'] &&
+      isNonEmptyStr(data.title, 160) &&
+      isNonEmptyStr(data.message, 600) &&
+      isOptStr(data.actionView, 60) &&
+      data.isRead is bool &&
+      data.createdAt is timestamp;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     // 1. User Profiles (Strict PII Isolation + No Self-Assigned Admin)
@@ -804,6 +915,145 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if false;
+    }
+
+    // 16. Self-Service Industrial Organizations (Never auto-verified; admin-only verification upgrade)
+    match /organizations/{orgId} {
+      allow get: if isSignedIn() && isValidId(orgId) && (
+        existing().isPublic == true || existing().ownerUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.isPublic == true || resource.data.ownerUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        incoming().orgId == orgId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().verificationStatus in ['unverified', 'pending_review'] &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(orgId) &&
+        isValidOrganization(incoming()) &&
+        incoming().orgId == existing().orgId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerUid == request.auth.uid &&
+            incoming().verificationStatus in ['unverified', 'pending_review'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'legalName', 'orgType', 'primaryDistrict', 'primaryIndustrialArea',
+              'website', 'gstinOrUdyamNote', 'capabilitiesSummary', 'certificationsSummary',
+              'verificationStatus', 'completenessScore', 'isPublic', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(orgId);
+    }
+
+    // 17. User-Private B2B Procurement Carts
+    match /procurementCarts/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidProcurementCart(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidProcurementCart(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(uid) && (isOwner(uid) || isAdmin());
+    }
+
+    // 18. INDIQ Industrial Network Posts + Comments Subcollection
+    match /networkPosts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId) && (
+        existing().status == 'published' || existing().authorUid == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.status == 'published' || resource.data.authorUid == request.auth.uid || isAdmin()
+      );
+      allow create: if isVerified() &&
+        isValidId(postId) &&
+        isValidNetworkPost(incoming()) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().status == 'published' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerified() &&
+        isValidId(postId) &&
+        isValidNetworkPost(incoming()) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().authorUid == request.auth.uid &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'body', 'industryCategory', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerified() && isValidId(postId) && (
+        existing().authorUid == request.auth.uid || isAdmin()
+      );
+
+      match /comments/{commentId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId);
+        allow list: if isSignedIn() && isValidId(postId);
+        allow create: if isVerified() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          isValidNetworkComment(incoming()) &&
+          incoming().postId == postId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerified() && isValidId(commentId) && (
+          existing().authorUid == request.auth.uid || isAdmin()
+        );
+      }
+    }
+
+    // 19. INDIQ Network Organization Follows (User-Private)
+    match /networkFollows/{followId} {
+      allow get: if isSignedIn() && isValidId(followId) && (existing().followerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.followerUid == request.auth.uid || isAdmin());
+      allow create: if isVerified() &&
+        isValidId(followId) &&
+        isValidNetworkFollow(incoming()) &&
+        incoming().followerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(followId) && (existing().followerUid == request.auth.uid || isAdmin());
+    }
+
+    // 20. User-Private Operational Notifications
+    match /notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && (existing().recipientUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.recipientUid == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        (incoming().recipientUid == request.auth.uid || isAdmin()) &&
+        incoming().createdAt == request.time;
+      allow update: if isSignedIn() &&
+        isValidId(notifId) &&
+        isValidNotification(incoming()) &&
+        incoming().recipientUid == existing().recipientUid &&
+        incoming().createdAt == existing().createdAt &&
+        (existing().recipientUid == request.auth.uid || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+      allow delete: if isSignedIn() && isValidId(notifId) && (existing().recipientUid == request.auth.uid || isAdmin());
     }
   }
 }

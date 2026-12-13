@@ -184,177 +184,51 @@ export function buildInitialDemoInventory(): InventoryRecord[] {
     }
   });
 
-  // Ensure flagship line-down pilot SKUs across all 6 Plant Departments exist in
-  // Nagpur (MIHAN / Hingna / Butibori) and Pune (Bhosari / Chakan) spanning factories, dealers & repair shops
-  const pilotAnchors: Array<{ partMatcher: (p: (typeof INITIAL_CATALOG_PARTS)[number]) => boolean; supplierIds: string[] }> = [
-    {
-      partMatcher: (p) => p.id === 'part-ahp-dome-valve-dn200',
-      supplierIds: [
-        'sup-demo-hingna-fac-02',
-        'sup-demo-mihan-fac-01',
-        'sup-demo-hingna-rep-02',
-        'sup-demo-butibori-15',
-        'sup-demo-chakan-fac-03',
-        'sup-demo-bhosari-rep-02',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-ahp-dome-seal-dn200',
-      supplierIds: [
-        'sup-demo-hingna-rep-02',
-        'sup-demo-mihan-fac-01',
-        'sup-demo-hingna-fac-02',
-        'sup-demo-butibori-rep-03',
-        'sup-demo-bhosari-rep-02',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-ahp-knife-gate-dn200',
-      supplierIds: [
-        'sup-demo-hingna-fac-02',
-        'sup-demo-butibori-15',
-        'sup-demo-hingna-rep-02',
-        'sup-demo-chakan-02',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-ahp-slurry-impeller-6x4',
-      supplierIds: [
-        'sup-demo-butibori-15',
-        'sup-demo-hingna-fac-02',
-        'sup-demo-mihan-rep-01',
-        'sup-demo-bhosari-fac-19',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-ahp-basalt-elbow-dn150',
-      supplierIds: [
-        'sup-demo-butibori-15',
-        'sup-demo-hingna-fac-02',
-        'sup-demo-mihan-fac-01',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-vlv-gate-dn150',
-      supplierIds: [
-        'sup-demo-hingna-fac-02',
-        'sup-demo-hingna-16',
-        'sup-demo-butibori-15',
-        'sup-demo-pune-01',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-vlv-butterfly-dn150',
-      supplierIds: [
-        'sup-demo-mihan-fac-01',
-        'sup-demo-hingna-rep-02',
-        'sup-demo-hingna-16',
-        'sup-demo-chakan-02',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-mh-trough-idler-1200',
-      supplierIds: [
-        'sup-demo-butibori-15',
-        'sup-demo-hingna-16',
-        'sup-demo-mihan-rep-01',
-        'sup-demo-chakan-fac-03',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-mh-scraper-chain-142',
-      supplierIds: [
-        'sup-demo-butibori-15',
-        'sup-demo-hingna-fac-02',
-        'sup-demo-mihan-fac-01',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-blr-pulse-valve-15',
-      supplierIds: [
-        'sup-demo-mihan-fac-01',
-        'sup-demo-hingna-rep-02',
-        'sup-demo-butibori-rep-03',
-        'sup-demo-chakan-rep-03',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-blr-steam-trap-15',
-      supplierIds: [
-        'sup-demo-hingna-fac-02',
-        'sup-demo-hingna-16',
-        'sup-demo-butibori-rep-03',
-        'sup-demo-bhosari-18',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-brg-6205-2rs',
-      supplierIds: [
-        'sup-demo-mihan-fac-01',
-        'sup-demo-hingna-fac-02',
-        'sup-demo-mihan-rep-01',
-        'sup-demo-butibori-15',
-        'sup-demo-chakan-fac-03',
-        'sup-demo-bhosari-fac-19',
-        'sup-demo-pune-01',
-        'sup-demo-bhosari-rep-01',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-hyd-4we6d-24v',
-      supplierIds: [
-        'sup-demo-hingna-fac-02',
-        'sup-demo-mihan-fac-01',
-        'sup-demo-hingna-rep-02',
-        'sup-demo-butibori-15',
-        'sup-demo-chakan-02',
-        'sup-demo-bhosari-fac-19',
-        'sup-demo-bhosari-rep-02',
-      ],
-    },
-    {
-      partMatcher: (p) => p.sku === 'INDQ-SNS-PRX-M18-PNP',
-      supplierIds: [
-        'sup-demo-mihan-fac-01',
-        'sup-demo-butibori-rep-03',
-        'sup-demo-bhosari-18',
-        'sup-demo-chakan-fac-03',
-        'sup-demo-chakan-rep-03',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-blt-spb-1800',
-      supplierIds: [
-        'sup-demo-hingna-fac-02',
-        'sup-demo-hingna-16',
-        'sup-demo-mihan-rep-01',
-        'sup-demo-pune-01',
-        'sup-demo-bhosari-rep-01',
-      ],
-    },
-    {
-      partMatcher: (p) => p.id === 'part-hyd-pump-seal-viton',
-      supplierIds: [
-        'sup-demo-hingna-fac-02',
-        'sup-demo-hingna-rep-02',
-        'sup-demo-chakan-02',
-        'sup-demo-bhosari-rep-02',
-      ],
-    },
+  // Pass 2: Ensure flagship line-down SKUs across all 6 plant departments are stocked across ALL 36 Maharashtra districts equally
+  const flagshipPartIds = [
+    'part-ahp-dome-valve-dn200',
+    'part-ahp-dome-seal-dn200',
+    'part-ahp-knife-gate-dn200',
+    'part-ahp-slurry-impeller-6x4',
+    'part-ahp-basalt-elbow-dn150',
+    'part-vlv-gate-dn150',
+    'part-vlv-butterfly-dn150',
+    'part-mh-trough-idler-1200',
+    'part-mh-scraper-chain-142',
+    'part-blr-pulse-valve-15',
+    'part-blr-steam-trap-15',
+    'part-brg-6205-2rs',
+    'part-hyd-4we6d-24v',
+    'part-blt-spb-1800',
+    'part-hyd-pump-seal-viton',
+  ];
+  const flagshipParts = [
+    ...flagshipPartIds
+      .map((id) => INITIAL_CATALOG_PARTS.find((p) => p.id === id))
+      .filter((p): p is (typeof INITIAL_CATALOG_PARTS)[number] => Boolean(p)),
+    ...INITIAL_CATALOG_PARTS.filter((p) => p.sku === 'INDQ-SNS-PRX-M18-PNP'),
   ];
 
-  pilotAnchors.forEach(({ partMatcher, supplierIds }, aIdx) => {
-    const part = INITIAL_CATALOG_PARTS.find(partMatcher);
-    if (!part) return;
-    supplierIds.forEach((supId, sIdx) => {
-      const sup = INITIAL_DEMO_SUPPLIERS.find((s) => s.id === supId);
+  // Group suppliers by district so EVERY one of the 36 Maharashtra districts gets flagship coverage
+  const suppliersByDistrict = new Map<string, SupplierProfile[]>();
+  for (const sup of INITIAL_DEMO_SUPPLIERS) {
+    const list = suppliersByDistrict.get(sup.district) ?? [];
+    list.push(sup);
+    suppliersByDistrict.set(sup.district, list);
+  }
+
+  let districtIdx = 0;
+  for (const [, districtSuppliers] of suppliersByDistrict) {
+    flagshipParts.forEach((part, pIdx) => {
+      const sup = districtSuppliers[(districtIdx + pIdx) % districtSuppliers.length];
       if (sup) {
-        pushRecord(part, sup, 12 + aIdx * 3 + sIdx * 2, sIdx === 0 ? 1 : 0);
+        pushRecord(part, sup, 10 + ((districtIdx * 5 + pIdx * 7) % 55), pIdx % 2);
       }
     });
-  });
+    districtIdx += 1;
+  }
 
-  // Pass 2: Guarantee every single company across all 14 districts has at least 4 listed SKUs
+  // Pass 3: Guarantee every single company across all 36 districts has at least 4 listed SKUs
   INITIAL_DEMO_SUPPLIERS.forEach((sup, sIdx) => {
     const currentCount = records.filter((r) => r.supplierId === sup.id).length;
     if (currentCount >= 4) return;

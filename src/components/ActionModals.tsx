@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { BellRing, Box, Camera, CheckCircle2, Clock, Factory, FileText, GitCompare, Loader2, Ruler, ShieldAlert, Wrench, X, Zap } from 'lucide-react';
+import { BellRing, Box, Camera, CheckCircle2, Clock, Factory, FileText, GitCompare, Loader2, Ruler, ShieldAlert, ShoppingCart, Wrench, X, Zap } from 'lucide-react';
+import { useCart } from '../context/CartContext';
 import { useIndiq } from '../context/IndiqContext';
 import { useUserLocation } from '../context/LocationContext';
 import { MAHARASHTRA_DISTRICTS, MAHARASHTRA_INDUSTRIAL_AREAS } from '../data/maharashtraAreas';
+import { apiFetch } from '../lib/apiClient';
 import { computeFreshnessLabel } from '../lib/matchingEngine';
 import {
   INVENTORY_STATUS_LABELS,
@@ -28,6 +30,7 @@ export function PartDetailModal({
   onOpenExpressHold?: (part: CatalogPart, offer: NearbySupplierOffer) => void;
 }) {
   const { inventory, suppliers, comparePartIds, toggleComparePart, darkMode } = useIndiq();
+  const { addPartToCart } = useCart();
   const { distanceFromUserKm, estimatePickupMinutes, radiusKm } = useUserLocation();
 
   const partListings = inventory
@@ -177,6 +180,14 @@ export function PartDetailModal({
               )}
 
               <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => addPartToCart(part, { openAfterAdd: true })}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <ShoppingCart className="w-3.5 h-3.5" />
+                  Add to Cart
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -401,9 +412,8 @@ export function CreateRfqModal({
 
         const matchedArea = MAHARASHTRA_INDUSTRIAL_AREAS.find((a) => a.name === industrialArea);
         try {
-          const res = await fetch('/api/alerts/broadcast', {
+          const res = await apiFetch('/api/alerts/broadcast', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               rfqNumber: created.rfqNumber,
               factoryName: profile?.organizationName || user?.displayName || 'Maharashtra Plant',

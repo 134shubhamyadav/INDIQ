@@ -45,7 +45,9 @@ function buildInductionMotor(mats: IndustrialMaterialPalette): THREE.Group {
   tagAssemblyPart(terminalBox, 'terminal-box', 'Top Terminal Junction Box', '3-phase U/V/W power wiring enclosure', 'Cast Iron / Aluminum', [0, 0.72, 0]);
   root.add(terminalBox);
 
-  const statorCore = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 1.15, 32, 1, true), mats.copperWinding);
+  const statorMat = mats.copperWinding.clone();
+  statorMat.side = THREE.DoubleSide;
+  const statorCore = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 1.15, 32, 1, true), statorMat);
   statorCore.rotation.z = Math.PI / 2;
   tagAssemblyPart(statorCore, 'copper-stator', 'Copper Stator Winding Core', 'Rotating magnetic field laminated core', 'Enameled Copper', [0, 0.52, 0.68]);
   root.add(statorCore);

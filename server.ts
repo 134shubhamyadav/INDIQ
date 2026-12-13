@@ -9,7 +9,7 @@ import { extractText } from 'unpdf';
 import { z } from 'zod';
 import { INITIAL_CATALOG_PARTS } from './src/data/catalogParts.ts';
 import { INITIAL_DEMO_INVENTORY, INITIAL_DEMO_SUPPLIERS } from './src/data/demoSuppliersAndInventory.ts';
-import { MAHARASHTRA_INDUSTRIAL_AREAS } from './src/data/maharashtraAreas.ts';
+import { haversineDistanceKm, MAHARASHTRA_INDUSTRIAL_AREAS } from './src/data/maharashtraAreas.ts';
 import {
   buildInitialDistrictProgress,
   MAHARASHTRA_36_DISTRICTS,
@@ -129,7 +129,14 @@ import {
   buildUrgentAlertText,
   dispatchFreeWebhookAlert,
   findNearbyAlertRecipients,
+  validateSafeWebhookUrl,
 } from './src/lib/webhookDispatcher.ts';
+import {
+  buildInitialNetworkPosts,
+  loadPersistentRuntimeState,
+  sanitizeHoldForList,
+  savePersistentRuntimeState,
+} from './src/lib/runtimeStore.ts';
 import {
   matchDraftLineToCatalog,
   parseMessyInventoryText,
@@ -139,6 +146,9 @@ import type {
   ExpressHoldStatus,
   ExtractedSpecProfile,
   MessyInventoryDraftItem,
+  NetworkComment,
+  NetworkPost,
+  OrganizationProfile,
   PartCategory,
   UrgentWebhookChannel,
 } from './src/types/indiq.ts';
@@ -261,14 +271,171 @@ app.get('/api/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'indiq-api',
+    version: '2.0.0',
     catalogCount: INITIAL_CATALOG_PARTS.length,
     industrialAreaCount: MAHARASHTRA_INDUSTRIAL_AREAS.length,
+    districtCount: MAHARASHTRA_36_DISTRICTS.length,
     aiParsingAvailable: Boolean(ai),
+  });
+});
+
+app.get('/api/ready', (_req, res) => {
+  res.json({
+    ready: true,
+    timestamp: new Date().toISOString(),
+    persistentStoreActive: true,
+    firebaseConfigured: Boolean(firebasePublicApiKey),
   });
 });
 
 app.get('/api/industrial-areas', (_req, res) => {
   res.json({ areas: MAHARASHTRA_INDUSTRIAL_AREAS });
+});
+
+function extractPublicClientIp(req: express.Request): string | null {
+  const forwarded = req.headers['x-forwarded-for'];
+  const rawCandidates: string[] = [];
+  if (typeof forwarded === 'string') {
+    rawCandidates.push(...forwarded.split(',').map((s) => s.trim()));
+  } else if (Array.isArray(forwarded)) {
+    for (const part of forwarded) {
+      rawCandidates.push(...part.split(',').map((s) => s.trim()));
+    }
+  }
+  if (req.ip) rawCandidates.push(req.ip.trim());
+
+  const isPrivateOrLoopback = (ip: string) => {
+    const normalized = ip.replace(/^::ffff:/i, '');
+    if (
+      normalized === '::1' ||
+      normalized === 'localhost' ||
+      normalized.startsWith('127.') ||
+      normalized.startsWith('10.') ||
+      normalized.startsWith('192.168.') ||
+      normalized.startsWith('169.254.') ||
+      normalized.startsWith('fc') ||
+      normalized.startsWith('fd') ||
+      normalized.startsWith('fe80:')
+    ) {
+      return true;
+    }
+    const m172 = /^172\.(\d+)\./.exec(normalized);
+    if (m172) {
+      const octet = Number(m172[1]);
+      if (octet >= 16 && octet <= 31) return true;
+    }
+    return false;
+  };
+
+  const validIpRegex = /^[0-9a-fA-F:.]{3,45}$/;
+  for (const raw of rawCandidates) {
+    const clean = raw.replace(/^::ffff:/i, '');
+    if (clean && validIpRegex.test(clean) && !isPrivateOrLoopback(clean)) {
+      return clean;
+    }
+  }
+  return null;
+}
+
+app.get('/api/location/detect', async (req, res) => {
+  const clientIp = extractPublicClientIp(req);
+  if (!clientIp) {
+    res.json({ ok: false, reason: 'private_network' });
+    return;
+  }
+
+  let lat: number | null = null;
+  let lng: number | null = null;
+  let city = '';
+  let region = '';
+  let country = '';
+
+  try {
+    const resp = await fetch(`https://ipwho.is/${encodeURIComponent(clientIp)}`, {
+      signal: AbortSignal.timeout(2600),
+      headers: { Accept: 'application/json' },
+    });
+    if (resp.ok) {
+      const data = (await resp.json()) as {
+        success?: boolean;
+        latitude?: number;
+        longitude?: number;
+        city?: string;
+        region?: string;
+        country?: string;
+      };
+      if (data.success && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+        lat = data.latitude;
+        lng = data.longitude;
+        city = data.city ?? '';
+        region = data.region ?? '';
+        country = data.country ?? '';
+      }
+    }
+  } catch {
+    // Fall through to secondary provider
+  }
+
+  if (lat === null || lng === null) {
+    try {
+      const resp = await fetch(`https://ipapi.co/${encodeURIComponent(clientIp)}/json/`, {
+        signal: AbortSignal.timeout(2600),
+        headers: { Accept: 'application/json', 'User-Agent': 'indiq-location-service' },
+      });
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          latitude?: number;
+          longitude?: number;
+          city?: string;
+          region?: string;
+          country_name?: string;
+          error?: boolean;
+        };
+        if (!data.error && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+          lat = data.latitude;
+          lng = data.longitude;
+          city = data.city ?? '';
+          region = data.region ?? '';
+          country = data.country_name ?? '';
+        }
+      }
+    } catch {
+      // Both providers unreachable
+    }
+  }
+
+  if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+    res.json({ ok: false, reason: 'lookup_unavailable' });
+    return;
+  }
+
+  let nearest = MAHARASHTRA_INDUSTRIAL_AREAS[0];
+  let minKm = Number.POSITIVE_INFINITY;
+  for (const area of MAHARASHTRA_INDUSTRIAL_AREAS) {
+    const km = haversineDistanceKm(lat, lng, area.lat, area.lng);
+    if (km < minKm) {
+      minKm = km;
+      nearest = area;
+    }
+  }
+
+  res.json({
+    ok: true,
+    lat: Number(lat.toFixed(5)),
+    lng: Number(lng.toFixed(5)),
+    city,
+    region,
+    country,
+    nearestArea:
+      minKm <= 120
+        ? {
+            id: nearest.id,
+            name: nearest.name,
+            district: nearest.district,
+            distanceKm: Number(minKm.toFixed(1)),
+          }
+        : null,
+  });
 });
 
 app.post('/api/parts/match', async (req, res) => {
@@ -818,7 +985,7 @@ const UrgentBroadcastSchema = z.object({
   customWebhookUrl: z.string().max(500).optional(),
 });
 
-app.post('/api/alerts/broadcast', broadcastRateLimit, async (req, res) => {
+app.post('/api/alerts/broadcast', broadcastRateLimit, requireVerifiedUserOrDemo, async (req, res) => {
   const parsed = UrgentBroadcastSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid urgent broadcast payload.', details: parsed.error.flatten() });
@@ -826,6 +993,7 @@ app.post('/api/alerts/broadcast', broadcastRateLimit, async (req, res) => {
   }
 
   const input = parsed.data;
+  const isDemoMode = Boolean(res.locals.isDemoSession);
   const matchedCat = normalizeCategoryValue(input.category) ?? undefined;
   const originArea =
     MAHARASHTRA_INDUSTRIAL_AREAS.find((a) => a.id === input.originAreaId) ??
@@ -877,8 +1045,38 @@ app.post('/api/alerts/broadcast', broadcastRateLimit, async (req, res) => {
 
   const uniqueChannels = Array.from(new Set(input.channels)) as UrgentWebhookChannel[];
   const receipts = await Promise.all(
-    uniqueChannels.map((channel) =>
-      dispatchFreeWebhookAlert({
+    uniqueChannels.map(async (channel) => {
+      // Even in demo mode, always run full SSRF validation on customWebhookUrl
+      if (isDemoMode && channel !== 'direct_links') {
+        if (channel === 'custom_webhook') {
+          try {
+            await validateSafeWebhookUrl((input.customWebhookUrl ?? '').trim());
+          } catch (err) {
+            return {
+              id: `wh-demo-${Date.now()}`,
+              channel,
+              targetLabel: 'Custom Webhook (Demo Guard)',
+              maskedEndpoint: '***blocked***',
+              status: 'failed' as const,
+              latencyMs: 1,
+              message: err instanceof Error ? err.message : 'Blocked webhook URL.',
+              timestamp: new Date().toISOString(),
+            };
+          }
+        }
+        return {
+          id: `wh-demo-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          channel,
+          targetLabel: `${channel} (Isolated Demo Sandbox)`,
+          maskedEndpoint: 'demo-sandbox://simulated',
+          status: 'ready_for_manual_send' as const,
+          latencyMs: 2,
+          message:
+            'Demo sandbox validated payload safely without dispatching external production notifications.',
+          timestamp: new Date().toISOString(),
+        };
+      }
+      return dispatchFreeWebhookAlert({
         channel,
         alertText: alertMessage,
         rfqPayload,
@@ -887,8 +1085,8 @@ app.post('/api/alerts/broadcast', broadcastRateLimit, async (req, res) => {
         callmebotApiKey: input.callmebotApiKey,
         textbeltPhone: input.textbeltPhone,
         customWebhookUrl: input.customWebhookUrl,
-      })
-    )
+      });
+    })
   );
 
   res.json({
@@ -905,6 +1103,7 @@ app.post('/api/alerts/broadcast', broadcastRateLimit, async (req, res) => {
     alertMessage,
     recipients,
     receipts,
+    demoSandbox: isDemoMode,
     createdAt: new Date().toISOString(),
   });
 });
@@ -1152,6 +1351,80 @@ try {
   firebasePublicApiKey = '';
 }
 
+async function verifyFirebaseIdToken(
+  idToken: string
+): Promise<{ uid: string; email: string; emailVerified: boolean } | null> {
+  if (!firebasePublicApiKey || !idToken) return null;
+  const verifyRes = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebasePublicApiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({ idToken }),
+    }
+  );
+  if (!verifyRes.ok) return null;
+  const payload = (await verifyRes.json()) as {
+    users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
+  };
+  const account = payload.users?.[0];
+  if (!account?.localId || !account?.email) return null;
+  return {
+    uid: account.localId,
+    email: account.email.toLowerCase(),
+    emailVerified: Boolean(account.emailVerified),
+  };
+}
+
+/**
+ * Enforces verified Firebase Bearer auth for production mutations, OR explicit
+ * isolated Demo Session routing (`X-INDIQ-Demo-Session: true`) that can NEVER
+ * touch persistent production state.
+ */
+async function requireVerifiedUserOrDemo(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  const authHeader = String(req.headers.authorization || '');
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (match) {
+    try {
+      const verified = await verifyFirebaseIdToken(match[1]);
+      if (!verified) {
+        res.status(401).json({ error: 'Invalid or expired authentication token.' });
+        return;
+      }
+      res.locals.authUser = verified;
+      res.locals.isDemoSession = false;
+      next();
+      return;
+    } catch {
+      res.status(503).json({ error: 'Authentication verification service temporarily unavailable.' });
+      return;
+    }
+  }
+
+  const demoHeader = String(req.headers['x-indiq-demo-session'] || '').toLowerCase();
+  if (demoHeader === 'true') {
+    const demoRole = String(req.headers['x-indiq-demo-role'] || 'industrial_buyer').slice(0, 48);
+    res.locals.isDemoSession = true;
+    res.locals.authUser = {
+      uid: `demo-${demoRole}`,
+      email: `${demoRole}@demo.indiq.local`,
+      emailVerified: true,
+    };
+    next();
+    return;
+  }
+
+  res.status(401).json({
+    error:
+      'Authentication required. Sign in with your INDIQ account or enter Isolated Demo Mode to perform this action.',
+  });
+}
+
 async function requireAdminAuth(
   req: express.Request,
   res: express.Response,
@@ -1165,28 +1438,17 @@ async function requireAdminAuth(
   }
 
   try {
-    const verifyRes = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebasePublicApiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: match[1] }),
-      }
-    );
-    if (!verifyRes.ok) {
+    const account = await verifyFirebaseIdToken(match[1]);
+    if (!account) {
       res.status(401).json({ error: 'Invalid or expired authentication token.' });
       return;
     }
-    const payload = (await verifyRes.json()) as {
-      users?: Array<{ email?: string; emailVerified?: boolean }>;
-    };
-    const account = payload.users?.[0];
-    const email = (account?.email ?? '').toLowerCase();
-    if (!account?.emailVerified || email !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
-      res.status(403).json({ error: 'Admin privileges required for district database governance actions.' });
+    if (!account.emailVerified || account.email !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+      res.status(403).json({ error: 'Admin privileges required for platform governance actions.' });
       return;
     }
-    res.locals.adminEmail = email;
+    res.locals.adminEmail = account.email;
+    res.locals.authUser = account;
     next();
   } catch {
     res.status(503).json({ error: 'Authentication verification service temporarily unavailable.' });
@@ -1674,7 +1936,26 @@ const INITIAL_DEMO_EXPRESS_HOLDS: ExpressHoldRecord[] = [
   },
 ];
 
-let expressHoldsState: ExpressHoldRecord[] = [...INITIAL_DEMO_EXPRESS_HOLDS];
+// File-backed persistent production store + strictly isolated demo sandbox store
+const persistentState = loadPersistentRuntimeState(INITIAL_DEMO_EXPRESS_HOLDS);
+let demoSandboxState = {
+  expressHolds: [...INITIAL_DEMO_EXPRESS_HOLDS],
+  networkPosts: buildInitialNetworkPosts(),
+  organizations: [] as OrganizationProfile[],
+};
+
+function getHoldStore(isDemo: boolean): ExpressHoldRecord[] {
+  return isDemo ? demoSandboxState.expressHolds : persistentState.expressHolds;
+}
+
+function setHoldStore(isDemo: boolean, next: ExpressHoldRecord[]) {
+  if (isDemo) {
+    demoSandboxState.expressHolds = next;
+  } else {
+    persistentState.expressHolds = next;
+    savePersistentRuntimeState(persistentState);
+  }
+}
 
 const CreateExpressHoldSchema = z.object({
   partId: z.string().min(2).max(128),
@@ -1709,21 +1990,25 @@ const PatchExpressHoldSchema = z.object({
   pickupOtp: z.string().max(24).optional(),
 });
 
+// Zero OTP exposure: GET /api/express-holds always redacts pickupOtp and private contacts
 app.get('/api/express-holds', (req, res) => {
+  const isDemo = String(req.headers['x-indiq-demo-session'] || '').toLowerCase() === 'true';
   const district = String(req.query.district || '').trim();
+  const source = getHoldStore(isDemo);
   const list = district
-    ? expressHoldsState.filter((h) => h.supplierDistrict.toLowerCase() === district.toLowerCase())
-    : expressHoldsState;
-  res.json({ holds: list });
+    ? source.filter((h) => h.supplierDistrict.toLowerCase() === district.toLowerCase())
+    : source;
+  res.json({ holds: list.map(sanitizeHoldForList), demoSandbox: isDemo });
 });
 
-app.post('/api/express-holds', (req, res) => {
+app.post('/api/express-holds', requireVerifiedUserOrDemo, (req, res) => {
   const parsed = CreateExpressHoldSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid Express Line-Down Hold payload.', details: parsed.error.flatten() });
     return;
   }
 
+  const isDemo = Boolean(res.locals.isDemoSession);
   const d = parsed.data;
   const otpNum = String(crypto.randomInt(1000, 10000));
   const districtPrefix = d.supplierDistrict.slice(0, 3).toUpperCase().replace(/[^A-Z]/g, 'X');
@@ -1736,7 +2021,7 @@ app.post('/api/express-holds', (req, res) => {
   const expiresAt = new Date(now.getTime() + 2 * 60 * 60_000).toISOString();
 
   const record: ExpressHoldRecord = {
-    id: `hold-${Date.now()}-${otpNum}`,
+    id: `hold-${isDemo ? 'demo-' : ''}${Date.now()}-${otpNum}`,
     holdCode: `HLD-${districtPrefix}-${otpNum}`,
     pickupOtp: `INDQ-${otpNum}`,
     partId: d.partId,
@@ -1763,11 +2048,12 @@ app.post('/api/express-holds', (req, res) => {
     expiresAt,
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
-    isDemo: false,
+    isDemo,
   };
 
-  expressHoldsState = [record, ...expressHoldsState].slice(0, 40);
-  res.status(201).json({ hold: record });
+  setHoldStore(isDemo, [record, ...getHoldStore(isDemo)].slice(0, 60));
+  // One-time OTP returned ONLY to the creator on creation
+  res.status(201).json({ hold: record, demoSandbox: isDemo });
 });
 
 const ALLOWED_EXPRESS_HOLD_TRANSITIONS: Record<ExpressHoldStatus, ExpressHoldStatus[]> = {
@@ -1785,7 +2071,7 @@ function safeOtpMatch(provided: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-app.patch('/api/express-holds/:holdId', (req, res) => {
+app.patch('/api/express-holds/:holdId', requireVerifiedUserOrDemo, (req, res) => {
   const holdId = String(req.params.holdId || '').trim();
   const parsed = PatchExpressHoldSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -1793,13 +2079,21 @@ app.patch('/api/express-holds/:holdId', (req, res) => {
     return;
   }
 
-  const idx = expressHoldsState.findIndex((h) => h.id === holdId);
+  const isDemo = Boolean(res.locals.isDemoSession);
+  const store = getHoldStore(isDemo);
+  const idx = store.findIndex((h) => h.id === holdId);
   if (idx === -1) {
-    res.status(404).json({ error: 'Express hold record not found.' });
+    res.status(404).json({ error: 'Express hold record not found in active workspace.' });
     return;
   }
 
-  const existing = expressHoldsState[idx];
+  const existing = store[idx];
+  // Strictly block demo sessions from modifying any non-demo record
+  if (isDemo && !existing.isDemo) {
+    res.status(403).json({ error: 'Demo sessions cannot modify production Express Hold records.' });
+    return;
+  }
+
   const nextStatus = parsed.data.status as ExpressHoldStatus;
   const allowedNext = ALLOWED_EXPRESS_HOLD_TRANSITIONS[existing.status] ?? [];
   if (!allowedNext.includes(nextStatus)) {
@@ -1819,13 +2113,454 @@ app.patch('/api/express-holds/:holdId', (req, res) => {
     }
   }
 
-  expressHoldsState[idx] = {
+  const updated = {
     ...existing,
     status: nextStatus,
     updatedAt: new Date().toISOString(),
   };
+  const nextList = [...store];
+  nextList[idx] = updated;
+  setHoldStore(isDemo, nextList);
 
-  res.json({ hold: expressHoldsState[idx] });
+  res.json({ hold: sanitizeHoldForList(updated), demoSandbox: isDemo });
+});
+
+// ==================== INDIQ INDUSTRIAL NETWORK (SOCIAL + RFQ DISCUSSIONS API) ====================
+
+const networkPostRateLimit = createRateLimiter({
+  windowMs: 10 * 60_000,
+  maxRequests: 25,
+  message: 'Publishing rate limit reached. Please wait a few minutes before posting again.',
+});
+
+const CreateNetworkPostSchema = z.object({
+  postType: z.enum(['update', 'product_launch', 'rfq_request', 'breakdown_help', 'capacity_available']),
+  district: z.string().min(2).max(80),
+  industrialArea: z.string().max(160).default(''),
+  industryCategory: z.string().min(2).max(80),
+  title: z.string().min(5).max(160),
+  body: z.string().min(10).max(2000),
+  authorName: z.string().min(2).max(120).optional(),
+  authorOrg: z.string().min(2).max(160).optional(),
+  authorRole: z.enum(['buyer', 'supplier', 'admin']).optional(),
+  linkedPartId: z.string().max(128).optional(),
+  linkedPartSku: z.string().max(80).optional(),
+  linkedRfqNumber: z.string().max(48).optional(),
+});
+
+const CreateNetworkCommentSchema = z.object({
+  body: z.string().min(2).max(800),
+  authorName: z.string().min(2).max(120).optional(),
+  authorOrg: z.string().min(2).max(160).optional(),
+  isClarification: z.boolean().optional().default(false),
+});
+
+const ReportNetworkPostSchema = z.object({
+  reason: z.string().min(3).max(240),
+});
+
+const ModerateNetworkPostSchema = z.object({
+  status: z.enum(['published', 'flagged', 'removed']),
+});
+
+function getNetworkPosts(isDemo: boolean): NetworkPost[] {
+  return isDemo ? demoSandboxState.networkPosts : persistentState.networkPosts;
+}
+
+function setNetworkPosts(isDemo: boolean, next: NetworkPost[]) {
+  if (isDemo) {
+    demoSandboxState.networkPosts = next;
+  } else {
+    persistentState.networkPosts = next;
+    savePersistentRuntimeState(persistentState);
+  }
+}
+
+app.get('/api/network/posts', (req, res) => {
+  const isDemo = String(req.headers['x-indiq-demo-session'] || '').toLowerCase() === 'true';
+  const district = String(req.query.district || '').trim();
+  const postType = String(req.query.postType || '').trim();
+  const category = String(req.query.category || '').trim();
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const includeFlagged = String(req.query.includeFlagged || '') === 'true';
+  const limitNum = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+  const offsetNum = Math.max(0, Number(req.query.offset) || 0);
+
+  let list = getNetworkPosts(isDemo).filter((p) =>
+    includeFlagged ? p.status !== 'removed' : p.status === 'published'
+  );
+  if (district && district !== 'All') {
+    list = list.filter((p) => p.district.toLowerCase() === district.toLowerCase());
+  }
+  if (postType && postType !== 'All') {
+    list = list.filter((p) => p.postType === postType);
+  }
+  if (category && category !== 'All') {
+    list = list.filter((p) => p.industryCategory.toLowerCase() === category.toLowerCase());
+  }
+  if (q) {
+    list = list.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.body.toLowerCase().includes(q) ||
+        p.authorOrg.toLowerCase().includes(q) ||
+        (p.linkedPartSku ?? '').toLowerCase().includes(q)
+    );
+  }
+
+  const total = list.length;
+  const page = list.slice(offsetNum, offsetNum + limitNum);
+  res.json({
+    posts: page,
+    total,
+    hasMore: offsetNum + limitNum < total,
+    demoSandbox: isDemo,
+  });
+});
+
+app.post('/api/network/posts', networkPostRateLimit, requireVerifiedUserOrDemo, (req, res) => {
+  const parsed = CreateNetworkPostSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid post payload.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const isDemo = Boolean(res.locals.isDemoSession);
+  const authUser = res.locals.authUser as { uid: string; email: string; emailVerified: boolean };
+  const d = parsed.data;
+  const now = new Date().toISOString();
+
+  const post: NetworkPost = {
+    id: `post-${isDemo ? 'demo-' : ''}${Date.now()}-${crypto.randomInt(100, 999)}`,
+    authorUid: authUser.uid,
+    authorName: d.authorName?.trim() || authUser.email.split('@')[0],
+    authorOrg: d.authorOrg?.trim() || 'Maharashtra Industrial Member',
+    authorRole: d.authorRole ?? 'buyer',
+    authorVerified: !isDemo && authUser.emailVerified,
+    postType: d.postType,
+    district: d.district,
+    industrialArea: d.industrialArea || `${d.district} Industrial Corridor`,
+    industryCategory: d.industryCategory,
+    title: d.title.trim(),
+    body: d.body.trim(),
+    linkedPartId: d.linkedPartId || undefined,
+    linkedPartSku: d.linkedPartSku || undefined,
+    linkedRfqNumber: d.linkedRfqNumber || undefined,
+    likesCount: 0,
+    likedBy: [],
+    bookmarkedBy: [],
+    comments: [],
+    reportedCount: 0,
+    reportReasons: [],
+    status: 'published',
+    isDemo,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  setNetworkPosts(isDemo, [post, ...getNetworkPosts(isDemo)].slice(0, 150));
+  res.status(201).json({ post, demoSandbox: isDemo });
+});
+
+app.post('/api/network/posts/:postId/like', requireVerifiedUserOrDemo, (req, res) => {
+  const isDemo = Boolean(res.locals.isDemoSession);
+  const authUser = res.locals.authUser as { uid: string };
+  const postId = String(req.params.postId || '').trim();
+  const list = getNetworkPosts(isDemo);
+  const idx = list.findIndex((p) => p.id === postId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Post not found.' });
+    return;
+  }
+  const post = list[idx];
+  const alreadyLiked = post.likedBy.includes(authUser.uid);
+  const likedBy = alreadyLiked
+    ? post.likedBy.filter((u) => u !== authUser.uid)
+    : [...post.likedBy, authUser.uid];
+  const updated: NetworkPost = {
+    ...post,
+    likedBy,
+    likesCount: Math.max(0, post.likesCount + (alreadyLiked ? -1 : 1)),
+    updatedAt: new Date().toISOString(),
+  };
+  const nextList = [...list];
+  nextList[idx] = updated;
+  setNetworkPosts(isDemo, nextList);
+  res.json({ post: updated });
+});
+
+app.post('/api/network/posts/:postId/comments', networkPostRateLimit, requireVerifiedUserOrDemo, (req, res) => {
+  const parsed = CreateNetworkCommentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid comment payload.' });
+    return;
+  }
+  const isDemo = Boolean(res.locals.isDemoSession);
+  const authUser = res.locals.authUser as { uid: string; email: string };
+  const postId = String(req.params.postId || '').trim();
+  const list = getNetworkPosts(isDemo);
+  const idx = list.findIndex((p) => p.id === postId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Post not found.' });
+    return;
+  }
+  const comment: NetworkComment = {
+    id: `cmt-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    postId,
+    authorUid: authUser.uid,
+    authorName: parsed.data.authorName?.trim() || authUser.email.split('@')[0],
+    authorOrg: parsed.data.authorOrg?.trim() || 'INDIQ Industrial Member',
+    body: parsed.data.body.trim(),
+    createdAt: new Date().toISOString(),
+    isClarification: parsed.data.isClarification,
+  };
+  const updated: NetworkPost = {
+    ...list[idx],
+    comments: [...list[idx].comments, comment].slice(-50),
+    updatedAt: new Date().toISOString(),
+  };
+  const nextList = [...list];
+  nextList[idx] = updated;
+  setNetworkPosts(isDemo, nextList);
+  res.status(201).json({ comment, post: updated });
+});
+
+app.post('/api/network/posts/:postId/report', requireVerifiedUserOrDemo, (req, res) => {
+  const parsed = ReportNetworkPostSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Provide a concise moderation report reason.' });
+    return;
+  }
+  const isDemo = Boolean(res.locals.isDemoSession);
+  const postId = String(req.params.postId || '').trim();
+  const list = getNetworkPosts(isDemo);
+  const idx = list.findIndex((p) => p.id === postId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Post not found.' });
+    return;
+  }
+  const nextCount = list[idx].reportedCount + 1;
+  const updated: NetworkPost = {
+    ...list[idx],
+    reportedCount: nextCount,
+    reportReasons: [...list[idx].reportReasons, parsed.data.reason.trim()].slice(-10),
+    status: nextCount >= 3 ? 'flagged' : list[idx].status,
+    updatedAt: new Date().toISOString(),
+  };
+  const nextList = [...list];
+  nextList[idx] = updated;
+  setNetworkPosts(isDemo, nextList);
+  res.json({ post: updated });
+});
+
+app.post('/api/network/posts/:postId/moderate', requireAdminAuth, (req, res) => {
+  const parsed = ModerateNetworkPostSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid moderation status.' });
+    return;
+  }
+  const postId = String(req.params.postId || '').trim();
+  const idx = persistentState.networkPosts.findIndex((p) => p.id === postId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Post not found.' });
+    return;
+  }
+  persistentState.networkPosts[idx] = {
+    ...persistentState.networkPosts[idx],
+    status: parsed.data.status,
+    updatedAt: new Date().toISOString(),
+  };
+  savePersistentRuntimeState(persistentState);
+  res.json({ post: persistentState.networkPosts[idx] });
+});
+
+// ==================== SELF-SERVICE ORGANIZATION REGISTRATION & VERIFICATION API ====================
+
+const CreateOrganizationSchema = z.object({
+  companyName: z.string().min(2).max(160),
+  organizationType: z.enum([
+    'manufacturer',
+    'oem',
+    'msme_factory',
+    'industrial_supplier',
+    'authorized_dealer',
+    'repair_shop',
+    'fabricator',
+    'logistics_warehouse',
+  ]),
+  description: z.string().min(10).max(1200),
+  district: z.string().min(2).max(80),
+  industrialArea: z.string().min(2).max(160),
+  website: z.string().max(240).optional().default(''),
+  businessEmail: z.string().email().max(200),
+  businessPhone: z.string().min(6).max(40),
+  gstin: z.string().max(20).optional().default(''),
+  claimedCompanyId: z.string().max(128).optional(),
+  locations: z
+    .array(
+      z.object({
+        label: z.string().min(2).max(80),
+        district: z.string().min(2).max(80),
+        industrialArea: z.string().min(2).max(140),
+        address: z.string().min(4).max(300),
+        pincode: z.string().max(10).default(''),
+      })
+    )
+    .max(10)
+    .default([]),
+  capabilities: z.array(z.string().min(2).max(80)).max(20).default([]),
+  certifications: z.array(z.string().min(2).max(80)).max(12).default([]),
+  supplierCategories: z.array(z.string().min(2).max(80)).max(15).default([]),
+  documentationNotes: z.string().max(600).default(''),
+});
+
+const VerifyOrganizationSchema = z.object({
+  verificationStatus: z.enum(['verified', 'rejected', 'pending_review']),
+});
+
+function getOrganizations(isDemo: boolean): OrganizationProfile[] {
+  return isDemo ? demoSandboxState.organizations : persistentState.organizations;
+}
+
+function setOrganizations(isDemo: boolean, next: OrganizationProfile[]) {
+  if (isDemo) {
+    demoSandboxState.organizations = next;
+  } else {
+    persistentState.organizations = next;
+    savePersistentRuntimeState(persistentState);
+  }
+}
+
+app.get('/api/organizations', (req, res) => {
+  const isDemo = String(req.headers['x-indiq-demo-session'] || '').toLowerCase() === 'true';
+  const district = String(req.query.district || '').trim();
+  const list = getOrganizations(isDemo).filter((o) =>
+    district && district !== 'All' ? o.district.toLowerCase() === district.toLowerCase() : true
+  );
+  res.json({ organizations: list, demoSandbox: isDemo });
+});
+
+app.post('/api/organizations', requireVerifiedUserOrDemo, (req, res) => {
+  const parsed = CreateOrganizationSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid organization registration payload.', details: parsed.error.flatten() });
+    return;
+  }
+  const isDemo = Boolean(res.locals.isDemoSession);
+  const authUser = res.locals.authUser as { uid: string; email: string };
+  const d = parsed.data;
+  const now = new Date().toISOString();
+
+  // Compute honest profile completeness percentage
+  let score = 40;
+  if (d.website.trim()) score += 10;
+  if (d.gstin.trim()) score += 10;
+  if (d.locations.length > 0) score += 15;
+  if (d.capabilities.length > 0) score += 10;
+  if (d.certifications.length > 0) score += 10;
+  if (d.documentationNotes.trim()) score += 5;
+
+  // Never auto-verify on self-registration — strictly enters pending_review
+  const org: OrganizationProfile = {
+    id: `org-${isDemo ? 'demo-' : ''}${Date.now()}-${crypto.randomInt(100, 999)}`,
+    ownerUid: authUser.uid,
+    ownerEmail: authUser.email,
+    companyName: d.companyName.trim(),
+    organizationType: d.organizationType,
+    description: d.description.trim(),
+    district: d.district,
+    industrialArea: d.industrialArea,
+    website: d.website.trim(),
+    businessEmail: d.businessEmail.trim(),
+    businessPhone: d.businessPhone.trim(),
+    gstin: d.gstin.trim() || undefined,
+    claimedCompanyId: d.claimedCompanyId || undefined,
+    locations: d.locations,
+    capabilities: d.capabilities,
+    certifications: d.certifications,
+    supplierCategories: d.supplierCategories,
+    documentationNotes: d.documentationNotes.trim(),
+    verificationStatus: 'pending_review',
+    profileCompleteness: Math.min(100, score),
+    createdAt: now,
+    updatedAt: now,
+    isDemo,
+  };
+
+  setOrganizations(isDemo, [org, ...getOrganizations(isDemo)].slice(0, 100));
+  res.status(201).json({ organization: org, demoSandbox: isDemo });
+});
+
+const handleVerifyOrganization: express.RequestHandler = (req, res, next) => {
+  const isDemo = String(req.headers['x-indiq-demo-session'] || '').toLowerCase() === 'true';
+  const demoRole = String(req.headers['x-indiq-demo-role'] || '').trim();
+
+  if (isDemo) {
+    if (demoRole !== 'platform_admin_sandbox') {
+      res.status(403).json({
+        error: 'Only Platform Admin Sandbox role can verify organizations in Demo Sandbox.',
+      });
+      return;
+    }
+    const parsed = VerifyOrganizationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid verification decision.' });
+      return;
+    }
+    const orgId = String(req.params.orgId || '').trim();
+    const idx = demoSandboxState.organizations.findIndex((o) => o.id === orgId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Demo organization record not found.' });
+      return;
+    }
+    demoSandboxState.organizations[idx] = {
+      ...demoSandboxState.organizations[idx],
+      verificationStatus: parsed.data.verificationStatus,
+      updatedAt: new Date().toISOString(),
+    };
+    res.json({ organization: demoSandboxState.organizations[idx], demoSandbox: true });
+    return;
+  }
+
+  // Production path: strictly requires verified Firebase Platform Admin token
+  void requireAdminAuth(req, res, () => {
+    const parsed = VerifyOrganizationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid verification decision.' });
+      return;
+    }
+    const orgId = String(req.params.orgId || '').trim();
+    const idx = persistentState.organizations.findIndex((o) => o.id === orgId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Organization record not found.' });
+      return;
+    }
+    persistentState.organizations[idx] = {
+      ...persistentState.organizations[idx],
+      verificationStatus: parsed.data.verificationStatus,
+      updatedAt: new Date().toISOString(),
+    };
+    savePersistentRuntimeState(persistentState);
+    res.json({ organization: persistentState.organizations[idx] });
+  });
+};
+
+app.post('/api/organizations/:orgId/verify', handleVerifyOrganization);
+app.patch('/api/organizations/:orgId/verify', handleVerifyOrganization);
+
+// Reset isolated Demo Sandbox only — NEVER affects persistent production state
+app.post('/api/demo/reset', (req, res) => {
+  const isDemo = String(req.headers['x-indiq-demo-session'] || '').toLowerCase() === 'true';
+  if (!isDemo) {
+    res.status(403).json({ error: 'Demo reset is only permitted inside an active Demo Session.' });
+    return;
+  }
+  demoSandboxState = {
+    expressHolds: [...INITIAL_DEMO_EXPRESS_HOLDS],
+    networkPosts: buildInitialNetworkPosts(),
+    organizations: [],
+  };
+  res.json({ reset: true, timestamp: new Date().toISOString() });
 });
 
 async function startServer() {
@@ -1847,9 +2582,27 @@ async function startServer() {
   }
 
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`INDIQ Industrial Intelligence Network running on http://0.0.0.0:${port}`);
+  const server = app.listen(port, '0.0.0.0', () => {
+    console.log(
+      JSON.stringify({
+        event: 'server_started',
+        service: 'indiq-api',
+        port,
+        env: isProd ? 'production' : 'development',
+        timestamp: new Date().toISOString(),
+      })
+    );
   });
+
+  const gracefulShutdown = (signal: string) => {
+    console.log(JSON.stringify({ event: 'server_shutdown', signal, timestamp: new Date().toISOString() }));
+    savePersistentRuntimeState(persistentState);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 8000).unref();
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 }
 
 startServer();

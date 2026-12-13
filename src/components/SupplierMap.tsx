@@ -44,7 +44,7 @@ interface SupplierMapProps {
   heightClass?: string;
 }
 
-type MapScopePreset = 'nearby' | 'maharashtra' | 'nagpur' | 'mmr' | 'india';
+type MapScopePreset = 'maharashtra' | 'nearby' | 'india';
 
 interface HoveredRegion {
   district: string;
@@ -138,7 +138,11 @@ function buildIndiaMapStyle(
       ];
 
   const highlightKey =
-    options.selectedDistrict === 'Navi Mumbai' ? 'Thane' : options.selectedDistrict;
+    options.selectedDistrict === 'Navi Mumbai'
+      ? 'Thane'
+      : options.selectedDistrict === 'Mumbai City' || options.selectedDistrict === 'Mumbai Suburban'
+        ? 'Mumbai'
+        : options.selectedDistrict;
   const selectedFilter: maplibregl.FilterSpecification =
     options.selectedDistrict !== 'All'
       ? [
@@ -595,7 +599,12 @@ export function SupplierMap({
     setVis('india-district-labels', showLabels && showDistrictBorders);
 
     if (map.getLayer('india-district-selected-fill')) {
-      const highlightKey = selectedDistrict === 'Navi Mumbai' ? 'Thane' : selectedDistrict;
+      const highlightKey =
+        selectedDistrict === 'Navi Mumbai'
+          ? 'Thane'
+          : selectedDistrict === 'Mumbai City' || selectedDistrict === 'Mumbai Suburban'
+            ? 'Mumbai'
+            : selectedDistrict;
       map.setFilter(
         'india-district-selected-fill',
         selectedDistrict !== 'All'
@@ -609,13 +618,22 @@ export function SupplierMap({
     }
   }, [showStateBorders, showDistrictBorders, showCorridors, showLabels, selectedDistrict, mapReady]);
 
-  const { lat: userLat, lng: userLng, label: userLabel, radiusKm } = useUserLocation();
+  const {
+    lat: userLat,
+    lng: userLng,
+    label: userLabel,
+    source: locationSource,
+    radiusKm,
+  } = useUserLocation();
+  const hasSpecificLocation = locationSource !== 'default';
 
-  // Live GPS Radius Ring Layer
+  // Live GPS Radius Ring Layer (shown only once user enables GPS or picks a specific district/MIDC)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    const circleData = buildRadiusCircleGeoJson(userLat, userLng, radiusKm);
+    const circleData: GeoJSON.FeatureCollection = hasSpecificLocation
+      ? buildRadiusCircleGeoJson(userLat, userLng, radiusKm)
+      : { type: 'FeatureCollection', features: [] };
     const existing = map.getSource('user-gps-radius') as maplibregl.GeoJSONSource | undefined;
     if (existing) {
       existing.setData(circleData);
@@ -641,7 +659,7 @@ export function SupplierMap({
         },
       });
     }
-  }, [userLat, userLng, radiusKm, mapReady, darkMode]);
+  }, [userLat, userLng, radiusKm, hasSpecificLocation, mapReady, darkMode]);
 
   // Step 5: Plot user location marker, MIDC anchors & supplier pins
   useEffect(() => {
@@ -651,23 +669,25 @@ export function SupplierMap({
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
-    // User's live GPS / Selected Plant Location marker
-    const userPin = document.createElement('div');
-    userPin.style.width = '16px';
-    userPin.style.height = '16px';
-    userPin.style.borderRadius = '9999px';
-    userPin.style.backgroundColor = '#B8F34A';
-    userPin.style.border = '3px solid #09090B';
-    userPin.style.boxShadow = '0 0 0 4px rgba(184, 243, 74, 0.35)';
-    userPin.title = `${userLabel} (${radiusKm} km radius)`;
-    const userPopup = new maplibregl.Popup({ offset: 14, closeButton: false }).setText(
-      `Your Location · ${userLabel} (${radiusKm} km radius)`
-    );
-    const userMarker = new maplibregl.Marker({ element: userPin })
-      .setLngLat([userLng, userLat])
-      .setPopup(userPopup)
-      .addTo(map);
-    markersRef.current.push(userMarker);
+    // User's live GPS / Selected Plant Location marker (only when user picked a location or enabled GPS)
+    if (hasSpecificLocation) {
+      const userPin = document.createElement('div');
+      userPin.style.width = '16px';
+      userPin.style.height = '16px';
+      userPin.style.borderRadius = '9999px';
+      userPin.style.backgroundColor = '#B8F34A';
+      userPin.style.border = '3px solid #09090B';
+      userPin.style.boxShadow = '0 0 0 4px rgba(184, 243, 74, 0.35)';
+      userPin.title = `${userLabel} (${radiusKm} km radius)`;
+      const userPopup = new maplibregl.Popup({ offset: 14, closeButton: false }).setText(
+        `Your Location · ${userLabel} (${radiusKm} km radius)`
+      );
+      const userMarker = new maplibregl.Marker({ element: userPin })
+        .setLngLat([userLng, userLat])
+        .setPopup(userPopup)
+        .addTo(map);
+      markersRef.current.push(userMarker);
+    }
 
     // Verified MIDC zone anchors
     for (const area of MAHARASHTRA_INDUSTRIAL_AREAS) {
@@ -825,13 +845,13 @@ export function SupplierMap({
     } else if (activePreset === 'maharashtra') {
       map.flyTo({ center: [76.2, 19.35], zoom: 5.8, duration: 750 });
     }
-  }, [suppliers, selectedDistrict, onSelectSupplier, bundle, darkMode, userLat, userLng, userLabel, radiusKm]);
+  }, [suppliers, selectedDistrict, onSelectSupplier, bundle, darkMode, userLat, userLng, userLabel, radiusKm, hasSpecificLocation]);
 
   const flyToPreset = (preset: MapScopePreset) => {
     setActivePreset(preset);
     const map = mapRef.current;
     if (!map) return;
-    if (preset === 'nearby') {
+    if (preset === 'nearby' && hasSpecificLocation) {
       const zoom = radiusKm <= 15 ? 11.2 : radiusKm <= 35 ? 10.1 : radiusKm <= 65 ? 9.2 : 8.5;
       map.flyTo({ center: [userLng, userLat], zoom, duration: 750 });
     } else if (preset === 'india') {
@@ -842,10 +862,6 @@ export function SupplierMap({
         ],
         { padding: 24, duration: 750 }
       );
-    } else if (preset === 'nagpur') {
-      map.flyTo({ center: [79.01, 21.075], zoom: 10.6, duration: 750 });
-    } else if (preset === 'mmr') {
-      map.flyTo({ center: [72.98, 19.12], zoom: 9.6, duration: 750 });
     } else {
       map.fitBounds(
         [
@@ -863,10 +879,9 @@ export function SupplierMap({
       <div className="px-3 py-2.5 border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 bg-[#F4F4F2]/80 dark:bg-[#111114] flex flex-wrap items-center justify-between gap-2.5 text-xs">
         <div className="inline-flex rounded-md bg-white dark:bg-[#18181B] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 overflow-hidden">
           {[
-            ['nearby', `Near Me (${radiusKm} km)`],
-            ['nagpur', 'Nagpur / MIHAN'],
-            ['maharashtra', 'Maharashtra'],
-            ['mmr', 'MMR Belt'],
+            ['maharashtra', 'All 36 Districts'],
+            ['nearby', hasSpecificLocation ? `Near Me (${radiusKm} km)` : 'State Center'],
+            ['india', 'India View'],
           ].map(([id, label], idx) => (
             <button
               key={id}

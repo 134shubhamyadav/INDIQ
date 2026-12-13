@@ -96,9 +96,9 @@ function buildTaperedRollerBearing(mats: IndustrialMaterialPalette): THREE.Group
   tagAssemblyPart(innerCone, 'inner-cone', 'Inner Ribbed Cone', 'Flanged shaft raceway with thrust rib', 'Case-Hardened Steel', [0, 0, 0.72]);
   root.add(innerCone);
 
-  // 14 tilted tapered frustum rollers
+  // 14 tilted tapered frustum rollers (wide end at +Z matching cup/cone taper)
   const rollersGroup = new THREE.Group();
-  const rollerGeo = new THREE.CylinderGeometry(0.105, 0.148, 0.58, 18);
+  const rollerGeo = new THREE.CylinderGeometry(0.148, 0.105, 0.56, 20);
   rollerGeo.rotateX(Math.PI / 2);
   const rollerCount = 14;
   for (let i = 0; i < rollerCount; i++) {
@@ -114,11 +114,13 @@ function buildTaperedRollerBearing(mats: IndustrialMaterialPalette): THREE.Group
   tagAssemblyPart(rollersGroup, 'tapered-rollers', 'Conical Roller Set', 'Angled frustum line-contact rollers (14x)', 'Through-Hardened Steel', [0, 0, 0.16]);
   root.add(rollersGroup);
 
-  // Stamped conical window cage
+  // Stamped conical window cage (DoubleSide open shell aligned with front/back lips)
   const cageGroup = new THREE.Group();
+  const cageMat = mats.brassBronze.clone();
+  cageMat.side = THREE.DoubleSide;
   const cageCone = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.94, 1.18, 0.66, 36, 1, true),
-    mats.brassBronze
+    new THREE.CylinderGeometry(1.16, 0.94, 0.64, 36, 1, true),
+    cageMat
   );
   cageCone.rotation.x = Math.PI / 2;
   const frontLip = new THREE.Mesh(new THREE.TorusGeometry(1.16, 0.032, 10, 40), mats.brassBronze);
@@ -234,15 +236,15 @@ function buildSphericalRollerBearing(mats: IndustrialMaterialPalette): THREE.Gro
 function buildAngularContactBearing(mats: IndustrialMaterialPalette): THREE.Group {
   const root = new THREE.Group();
 
-  // Asymmetric outer race (high shoulder on +Z, relieved step on -Z)
+  // Asymmetric outer race (high shoulder on +Z, relieved step on -Z; outward-facing CCW winding)
   const outerPts = [
-    new THREE.Vector2(1.12, 0.38),
-    new THREE.Vector2(1.48, 0.38),
-    new THREE.Vector2(1.48, -0.38),
     new THREE.Vector2(1.26, -0.38),
-    new THREE.Vector2(1.26, -0.05),
-    new THREE.Vector2(1.12, 0.12),
+    new THREE.Vector2(1.48, -0.38),
+    new THREE.Vector2(1.48, 0.38),
     new THREE.Vector2(1.12, 0.38),
+    new THREE.Vector2(1.12, 0.12),
+    new THREE.Vector2(1.26, -0.05),
+    new THREE.Vector2(1.26, -0.38),
   ];
   const outerGeo = new THREE.LatheGeometry(outerPts, 52);
   outerGeo.rotateX(Math.PI / 2);
