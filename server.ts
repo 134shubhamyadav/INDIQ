@@ -243,7 +243,7 @@ const ai =
         apiKey: geminiApiKey,
         httpOptions: {
           headers: {
-            'User-Agent': 'aistudio-build',
+            'User-Agent': 'indiq-platform',
           },
         },
       })
