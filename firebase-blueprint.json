@@ -38,7 +38,7 @@
         "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "supplierId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "supplierName": { "type": "string", "minLength": 1, "maxLength": 160 },
-        "supplierType": { "type": "string", "enum": ["industrial_supplier", "authorized_dealer", "participating_factory"] },
+        "supplierType": { "type": "string", "enum": ["industrial_supplier", "authorized_dealer", "participating_factory", "repair_shop"] },
         "partId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "partSku": { "type": "string", "minLength": 1, "maxLength": 80 },
         "partName": { "type": "string", "minLength": 1, "maxLength": 200 },

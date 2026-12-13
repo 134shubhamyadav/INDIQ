@@ -30,6 +30,7 @@ import {
   type RfqRecord,
 } from '../types/indiq';
 import { AuthOnboardingView } from './AuthOnboardingView';
+import { MessyInventoryImporter } from './MessyInventoryImporter';
 
 export type SupplierTab =
   | 'overview'
@@ -85,6 +86,7 @@ export function SupplierDashboard({
   const [csvText, setCsvText] = useState('');
   const [csvImporting, setCsvImporting] = useState(false);
   const [showCsvPanel, setShowCsvPanel] = useState(false);
+  const [showMessyPanel, setShowMessyPanel] = useState(false);
 
   // Custom part form state
   const [newPartName, setNewPartName] = useState('');
@@ -296,17 +298,17 @@ export function SupplierDashboard({
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+              <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
                 Supplier Operations Dashboard
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                 Confirm stock freshness dates, upload bulk CSV inventory, and respond to Maharashtra RFQs.
               </p>
             </div>
             <button
               type="button"
               onClick={() => onChangeTab('inventory')}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white text-sm font-semibold cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-sm font-semibold cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               Manage Inventory
@@ -322,28 +324,28 @@ export function SupplierDashboard({
             ].map((kpi) => (
               <div
                 key={kpi.label}
-                className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800"
+                className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800"
               >
-                <div className="text-xs text-slate-500 dark:text-slate-400">{kpi.label}</div>
-                <div className="font-mono text-2xl font-bold text-[#0F172A] dark:text-white mt-1 tabular-nums">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">{kpi.label}</div>
+                <div className="font-mono text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2] mt-1 tabular-nums">
                   {kpi.val}
                 </div>
               </div>
             ))}
           </div>
 
-          <div className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-3">
-            <h2 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">
+          <div className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-3">
+            <h2 className="font-display font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
               Urgent Incoming Maharashtra RFQs
             </h2>
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+            <div className="divide-y divide-zinc-200 dark:divide-zinc-800 text-xs">
               {rfqs.slice(0, 5).map((r) => (
                 <div key={r.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <div className="font-semibold text-[#0F172A] dark:text-white">
+                    <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                       {r.rfqNumber} · {r.partName} ({r.quantity} qty)
                     </div>
-                    <div className="text-slate-500 font-mono">
+                    <div className="text-zinc-500 font-mono">
                       {r.buyerOrg} · {r.targetDistrict} · {r.urgency.replace('_', ' ')}
                     </div>
                   </div>
@@ -353,7 +355,7 @@ export function SupplierDashboard({
                       setQuotingRfq(r);
                       setQuoteUnitPrice(catalogParts.find((p) => p.id === r.partId)?.referencePriceInr ?? 500);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white font-semibold cursor-pointer self-start sm:self-auto"
+                    className="px-3 py-1.5 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer self-start sm:self-auto"
                   >
                     Submit Quote
                   </button>
@@ -368,33 +370,51 @@ export function SupplierDashboard({
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+              <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
                 Inventory & Stock Freshness Manager
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                 Every update records an exact confirmation timestamp so buyers never rely on stale stock claims.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowCsvPanel((v) => !v)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#0284C7] text-[#0284C7] dark:text-[#38BDF8] text-xs font-semibold cursor-pointer"
-            >
-              <Upload className="w-4 h-4" />
-              {showCsvPanel ? 'Close CSV Importer' : 'Bulk CSV Upload'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowMessyPanel((v) => !v)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                {showMessyPanel ? 'Close Register / Photo Intake' : 'Paper Register / WhatsApp Intake'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCsvPanel((v) => !v)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-[#09090B] dark:border-[#B8F34A] text-[#09090B] dark:text-[#B8F34A] text-xs font-semibold cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                {showCsvPanel ? 'Close CSV Importer' : 'Bulk CSV Upload'}
+              </button>
+            </div>
           </div>
 
+          {showMessyPanel && (
+            <MessyInventoryImporter
+              defaultDistrict={profile?.district || 'Pune'}
+              defaultArea={profile?.industrialArea || 'Pimpri-Chinchwad / Bhosari MIDC'}
+              defaultOrgName={profile?.organizationName}
+            />
+          )}
+
           {showCsvPanel && (
-            <div className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-[#0284C7]/50 space-y-3">
+            <div className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-[#09090B] dark:border-[#B8F34A]/50 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-[#0F172A] dark:text-white">
+                <h2 className="text-sm font-bold text-[#09090B] dark:text-[#F4F4F2]">
                   Bulk Inventory CSV Upload (Validated via /api/inventory/parse-csv)
                 </h2>
                 <button
                   type="button"
                   onClick={() => setCsvText(SAMPLE_CSV)}
-                  className="text-xs font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-[#09090B] dark:text-[#B8F34A] hover:underline cursor-pointer"
                 >
                   Load Sample Maharashtra CSV
                 </button>
@@ -404,14 +424,14 @@ export function SupplierDashboard({
                 value={csvText}
                 onChange={(e) => setCsvText(e.target.value)}
                 placeholder="part_sku,quantity,unit_price_inr,moq,lead_time_hours,status,is_surplus,district,industrial_area"
-                className="w-full p-3 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono text-xs"
+                className="w-full p-3 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono text-xs"
               />
               <div className="flex justify-end">
                 <button
                   type="button"
                   disabled={csvImporting || !csvText.trim()}
                   onClick={() => void handleCsvImport()}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
                   {csvImporting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Validate & Save Rows to Firestore
@@ -423,14 +443,14 @@ export function SupplierDashboard({
           {/* Add Single Inventory Record */}
           <form
             onSubmit={handleAddInventory}
-            className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-4"
+            className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-4"
           >
-            <h2 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">
+            <h2 className="font-display font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
               Add / Publish Spare Part Stock
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
               <div className="lg:col-span-2">
-                <label className="block text-slate-500 mb-1 font-semibold">Catalog Spare Part</label>
+                <label className="block text-zinc-500 mb-1 font-semibold">Catalog Spare Part</label>
                 <select
                   value={selectedPartId}
                   onChange={(e) => {
@@ -438,7 +458,7 @@ export function SupplierDashboard({
                     const p = catalogParts.find((c) => c.id === e.target.value);
                     if (p) setUnitPrice(p.referencePriceInr);
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                 >
                   {catalogParts.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -448,41 +468,41 @@ export function SupplierDashboard({
                 </select>
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Qty Available</label>
+                <label className="block text-zinc-500 mb-1 font-semibold">Qty Available</label>
                 <input
                   type="number"
                   min={0}
                   value={qty}
                   onChange={(e) => setQty(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Unit Price (INR)</label>
+                <label className="block text-zinc-500 mb-1 font-semibold">Unit Price (INR)</label>
                 <input
                   type="number"
                   min={1}
                   value={unitPrice}
                   onChange={(e) => setUnitPrice(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Lead Time (h)</label>
+                <label className="block text-zinc-500 mb-1 font-semibold">Lead Time (h)</label>
                 <input
                   type="number"
                   min={1}
                   value={leadHours}
                   onChange={(e) => setLeadHours(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
                 />
               </div>
               <div>
-                <label className="block text-slate-500 mb-1 font-semibold">Stock Status</label>
+                <label className="block text-zinc-500 mb-1 font-semibold">Stock Status</label>
                 <select
                   value={invStatus}
                   onChange={(e) => setInvStatus(e.target.value as InventoryStatus)}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                 >
                   {Object.entries(INVENTORY_STATUS_LABELS).map(([k, lbl]) => (
                     <option key={k} value={k}>
@@ -494,19 +514,19 @@ export function SupplierDashboard({
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={isSurplus}
                   onChange={(e) => setIsSurplus(e.target.checked)}
-                  className="rounded border-slate-300"
+                  className="rounded border-zinc-300"
                 />
                 Publish as Factory-to-Factory Surplus Stock (unused sealed spare)
               </label>
               <button
                 type="submit"
                 disabled={savingInv}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 {savingInv && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Save & Confirm Availability
@@ -515,10 +535,10 @@ export function SupplierDashboard({
           </form>
 
           {/* Inventory Table */}
-          <div className="rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <div className="rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse min-w-[740px]">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1628] font-mono uppercase text-slate-500">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090B] font-mono uppercase text-zinc-500">
                   <th className="p-3.5">SKU / Component</th>
                   <th className="p-3.5">Qty</th>
                   <th className="p-3.5">Unit Price</th>
@@ -527,18 +547,18 @@ export function SupplierDashboard({
                   <th className="p-3.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
                 {displayedInventory.map((inv) => {
                   const isOwn = !inv.isDemo && inv.ownerUid === user?.uid;
                   return (
                     <tr key={inv.id}>
                       <td className="p-3.5">
-                        <div className="font-semibold text-[#0F172A] dark:text-white">
+                        <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                           {inv.partName}
                           {inv.isSurplus ? ' · Surplus' : ''}
                           {inv.isDemo ? ' · DEMO' : ''}
                         </div>
-                        <div className="font-mono text-slate-500">
+                        <div className="font-mono text-zinc-500">
                           {inv.partSku} · {inv.district}
                         </div>
                       </td>
@@ -547,7 +567,7 @@ export function SupplierDashboard({
                         ₹{inv.unitPriceInr.toLocaleString('en-IN')}
                       </td>
                       <td className="p-3.5">{INVENTORY_STATUS_LABELS[inv.status]}</td>
-                      <td className="p-3.5 font-mono text-slate-600 dark:text-slate-300">
+                      <td className="p-3.5 font-mono text-zinc-600 dark:text-zinc-300">
                         {computeFreshnessLabel(inv.lastConfirmedAt)}
                       </td>
                       <td className="p-3.5 text-right space-x-2">
@@ -566,7 +586,7 @@ export function SupplierDashboard({
                                   isShared: true,
                                 })
                               }
-                              className="inline-flex items-center gap-1 font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                              className="inline-flex items-center gap-1 font-semibold text-[#09090B] dark:text-[#B8F34A] hover:underline cursor-pointer"
                             >
                               <RefreshCw className="w-3 h-3" />
                               Re-confirm Today
@@ -581,7 +601,7 @@ export function SupplierDashboard({
                             </button>
                           </>
                         ) : (
-                          <span className="text-slate-400">Sample Reference</span>
+                          <span className="text-zinc-400">Sample Reference</span>
                         )}
                       </td>
                     </tr>
@@ -596,63 +616,63 @@ export function SupplierDashboard({
       {activeTab === 'catalog' && (
         <form
           onSubmit={handleCreateCustomPart}
-          className="p-6 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-5 max-w-2xl"
+          className="p-6 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-5 max-w-2xl"
         >
           <div>
-            <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
+            <h1 className="font-display text-xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
               Add New Component to INDIQ Catalog
             </h1>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-zinc-500 mt-1">
               Submitted parts are labeled <span className="font-mono">supplier_submitted</span> and immediately searchable in Discovery.
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div className="sm:col-span-2">
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">Part Name</label>
+              <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">Part Name</label>
               <input
                 required
                 value={newPartName}
                 onChange={(e) => setNewPartName(e.target.value)}
                 placeholder="e.g. SKF 6309-2RS1 Deep Groove Ball Bearing"
-                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">SKU</label>
+              <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">SKU</label>
               <input
                 required
                 value={newPartSku}
                 onChange={(e) => setNewPartSku(e.target.value)}
                 placeholder="INDQ-BRG-6309-2RS"
-                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">Manufacturer Part No. (MPN)</label>
+              <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">Manufacturer Part No. (MPN)</label>
               <input
                 required
                 value={newPartMpn}
                 onChange={(e) => setNewPartMpn(e.target.value)}
                 placeholder="6309-2RS1"
-                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">Manufacturer</label>
+              <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">Manufacturer</label>
               <input
                 required
                 value={newPartMfr}
                 onChange={(e) => setNewPartMfr(e.target.value)}
                 placeholder="SKF / FAG / Siemens"
-                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">Category</label>
+              <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">Category</label>
               <select
                 value={newPartCat}
                 onChange={(e) => setNewPartCat(e.target.value as PartCategory)}
-                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
               >
                 {ALL_PART_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
@@ -662,30 +682,30 @@ export function SupplierDashboard({
               </select>
             </div>
             <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">Dimensions / Technical Summary</label>
+              <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">Dimensions / Technical Summary</label>
               <input
                 required
                 value={newPartDims}
                 onChange={(e) => setNewPartDims(e.target.value)}
                 placeholder="45 × 100 × 25 mm · Rubber sealed"
-                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
               />
             </div>
             <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">Reference Price (INR)</label>
+              <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">Reference Price (INR)</label>
               <input
                 type="number"
                 min={1}
                 value={newPartPrice}
                 onChange={(e) => setNewPartPrice(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
               />
             </div>
           </div>
           <button
             type="submit"
             disabled={addingPart}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer disabled:opacity-50"
           >
             {addingPart && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             Publish Component to Catalog
@@ -695,27 +715,27 @@ export function SupplierDashboard({
 
       {activeTab === 'rfqs' && (
         <div className="space-y-4">
-          <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+          <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
             Incoming Open RFQs ({rfqs.length})
           </h1>
           <div className="grid grid-cols-1 gap-4">
             {rfqs.map((r) => (
               <div
                 key={r.id}
-                className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 <div className="space-y-1 text-xs">
-                  <div className="font-mono text-[#0284C7] font-semibold">
+                  <div className="font-mono text-[#09090B] dark:text-[#B8F34A] font-semibold">
                     {r.rfqNumber} · {r.urgency.replace('_', ' ').toUpperCase()} · {r.status.toUpperCase()}
                     {r.isDemo ? ' · DEMO' : ''}
                   </div>
-                  <div className="font-display text-base font-bold text-[#0F172A] dark:text-white">
+                  <div className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
                     {r.partName} ({r.quantity} qty)
                   </div>
-                  <div className="text-slate-500">
+                  <div className="text-zinc-500">
                     Buyer: {r.buyerOrg} · {r.targetIndustrialArea}, {r.targetDistrict}
                   </div>
-                  {r.technicalNotes && <div className="text-slate-600 dark:text-slate-300">Notes: {r.technicalNotes}</div>}
+                  {r.technicalNotes && <div className="text-zinc-600 dark:text-zinc-300">Notes: {r.technicalNotes}</div>}
                 </div>
                 <button
                   type="button"
@@ -723,7 +743,7 @@ export function SupplierDashboard({
                     setQuotingRfq(r);
                     setQuoteUnitPrice(catalogParts.find((p) => p.id === r.partId)?.referencePriceInr ?? 500);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white text-xs font-semibold cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer shrink-0"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Submit Quotation
@@ -736,26 +756,26 @@ export function SupplierDashboard({
 
       {activeTab === 'quotations' && (
         <div className="space-y-4">
-          <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+          <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
             Submitted Quotations ({quotations.length})
           </h1>
-          <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800">
+          <div className="divide-y divide-zinc-200 dark:divide-zinc-800 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800">
             {quotations.map((q) => (
               <div key={q.id} className="p-4 flex items-center justify-between gap-4 text-xs">
                 <div>
-                  <div className="font-semibold text-[#0F172A] dark:text-white">
+                  <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                     {q.rfqNumber} · {q.partName}
                     {q.isDemo ? ' · DEMO' : ''}
                   </div>
-                  <div className="text-slate-500 font-mono">
+                  <div className="text-zinc-500 font-mono">
                     {q.supplierName} · ₹{q.unitPriceInr.toLocaleString('en-IN')} × {q.quantity} · Lead {q.leadTimeHours}h
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="font-mono font-bold text-sm text-[#0F172A] dark:text-white">
+                  <div className="font-mono font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                     ₹{q.totalPriceInr.toLocaleString('en-IN')}
                   </div>
-                  <div className="font-mono uppercase text-[#0284C7] font-semibold">{q.status}</div>
+                  <div className="font-mono uppercase text-[#09090B] dark:text-[#B8F34A] font-semibold">{q.status}</div>
                 </div>
               </div>
             ))}
@@ -765,24 +785,24 @@ export function SupplierDashboard({
 
       {activeTab === 'orders' && (
         <div className="space-y-4">
-          <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+          <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
             Dispatch & Fulfillment Orders ({orders.length})
           </h1>
           <div className="grid grid-cols-1 gap-4">
             {orders.map((ord) => (
               <div
                 key={ord.id}
-                className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
+                className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
               >
                 <div>
-                  <div className="font-mono font-semibold text-[#0284C7]">
+                  <div className="font-mono font-semibold text-[#09090B] dark:text-[#B8F34A]">
                     {ord.orderNumber} · {ord.status.replace('_', ' ').toUpperCase()}
                     {ord.isDemo ? ' · DEMO' : ''}
                   </div>
-                  <div className="font-display text-base font-bold text-[#0F172A] dark:text-white">
+                  <div className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
                     {ord.partName} ({ord.quantity} qty)
                   </div>
-                  <div className="text-slate-500">
+                  <div className="text-zinc-500">
                     Buyer: {ord.buyerOrg} · {ord.deliveryDistrict} · ₹{ord.totalPriceInr.toLocaleString('en-IN')}
                   </div>
                 </div>
@@ -791,7 +811,7 @@ export function SupplierDashboard({
                     <button
                       type="button"
                       onClick={() => void advanceOrderStatus(ord.id, 'dispatched')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F2C59] text-white font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer"
                     >
                       <Truck className="w-3.5 h-3.5" />
                       Mark Dispatched
@@ -801,7 +821,7 @@ export function SupplierDashboard({
                     <button
                       type="button"
                       onClick={() => void advanceOrderStatus(ord.id, 'in_transit')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer"
                     >
                       Mark In Transit
                     </button>
@@ -820,12 +840,12 @@ export function SupplierDashboard({
       )}
 
       {activeTab === 'analytics' && (
-        <div className="p-6 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="p-6 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-4">
           <div>
-            <h1 className="font-display text-xl font-bold text-[#0F172A] dark:text-white">
+            <h1 className="font-display text-xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
               Listed Stock Units by Category
             </h1>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-zinc-500 mt-0.5">
               Aggregated strictly from active Firestore + labeled DEMO inventory records.
             </p>
           </div>
@@ -836,7 +856,7 @@ export function SupplierDashboard({
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 11 }} />
                 <Tooltip />
-                <Bar dataKey="units" fill="#0284C7" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="units" fill="#B8F34A" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -845,25 +865,25 @@ export function SupplierDashboard({
 
       {/* Submit Quotation Modal */}
       {quotingRfq && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleSubmitQuote}
-            className="bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+            className="bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-start justify-between">
               <div>
-                <div className="text-xs font-mono text-[#0284C7]">Quote for {quotingRfq.rfqNumber}</div>
-                <h3 className="font-display font-bold text-base text-[#0F172A] dark:text-white mt-0.5">
+                <div className="text-xs font-mono text-[#09090B] dark:text-[#B8F34A]">Quote for {quotingRfq.rfqNumber}</div>
+                <h3 className="font-display font-bold text-base text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
                   {quotingRfq.partName} ({quotingRfq.quantity} qty)
                 </h3>
               </div>
-              <button type="button" onClick={() => setQuotingRfq(null)} className="text-slate-400 cursor-pointer">
+              <button type="button" onClick={() => setQuotingRfq(null)} className="text-zinc-400 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   Unit Price (INR)
                 </label>
                 <input
@@ -872,11 +892,11 @@ export function SupplierDashboard({
                   required
                   value={quoteUnitPrice}
                   onChange={(e) => setQuoteUnitPrice(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   Dispatch Lead Time (hrs)
                 </label>
                 <input
@@ -885,15 +905,15 @@ export function SupplierDashboard({
                   required
                   value={quoteLeadHours}
                   onChange={(e) => setQuoteLeadHours(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
                 />
               </div>
             </div>
-            <div className="text-xs font-mono text-slate-600 dark:text-slate-300">
+            <div className="text-xs font-mono text-zinc-600 dark:text-zinc-300">
               Total Quote Value: <strong>₹{(quoteUnitPrice * quotingRfq.quantity).toLocaleString('en-IN')}</strong>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                 Terms / Dispatch Notes
               </label>
               <textarea
@@ -901,21 +921,21 @@ export function SupplierDashboard({
                 value={quoteNotes}
                 onChange={(e) => setQuoteNotes(e.target.value)}
                 placeholder="Ex-works MIDC, GST extra, OEM batch certificate included..."
-                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 text-xs"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-xs"
               />
             </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setQuotingRfq(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+                className="px-4 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-semibold cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={submittingQuote}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer"
               >
                 {submittingQuote && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                 Submit Quotation

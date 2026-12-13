@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import { Layers, RotateCcw } from 'lucide-react';
+import { useUserLocation } from '../context/LocationContext';
 import { MAHARASHTRA_DISTRICTS, MAHARASHTRA_INDUSTRIAL_AREAS } from '../data/maharashtraAreas';
 import {
   ensureMapLibreWorkerReady,
@@ -8,6 +9,31 @@ import {
   type IndiaBoundaryBundle,
 } from '../lib/indiaGeoData';
 import type { SupplierProfile } from '../types/indiq';
+
+function buildRadiusCircleGeoJson(lat: number, lng: number, radiusKm: number): GeoJSON.FeatureCollection {
+  const steps = 64;
+  const coords: [number, number][] = [];
+  const latRad = (lat * Math.PI) / 180;
+  const dLat = radiusKm / 111.32;
+  const dLng = radiusKm / (111.32 * Math.max(0.2, Math.cos(latRad)));
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * 2 * Math.PI;
+    coords.push([lng + dLng * Math.cos(theta), lat + dLat * Math.sin(theta)]);
+  }
+  return {
+    type: 'FeatureCollection',
+    features: [
+      {
+        type: 'Feature',
+        properties: { radiusKm },
+        geometry: {
+          type: 'Polygon',
+          coordinates: [coords],
+        },
+      },
+    ],
+  };
+}
 
 interface SupplierMapProps {
   suppliers: SupplierProfile[];
@@ -18,7 +44,7 @@ interface SupplierMapProps {
   heightClass?: string;
 }
 
-type MapScopePreset = 'maharashtra' | 'india' | 'mmr';
+type MapScopePreset = 'nearby' | 'maharashtra' | 'nagpur' | 'mmr' | 'india';
 
 interface HoveredRegion {
   district: string;
@@ -583,13 +609,65 @@ export function SupplierMap({
     }
   }, [showStateBorders, showDistrictBorders, showCorridors, showLabels, selectedDistrict, mapReady]);
 
-  // Step 5: Plot MIDC anchors + supplier pins (with clear DEMO vs verified styling) & handle district camera zoom
+  const { lat: userLat, lng: userLng, label: userLabel, radiusKm } = useUserLocation();
+
+  // Live GPS Radius Ring Layer
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const circleData = buildRadiusCircleGeoJson(userLat, userLng, radiusKm);
+    const existing = map.getSource('user-gps-radius') as maplibregl.GeoJSONSource | undefined;
+    if (existing) {
+      existing.setData(circleData);
+    } else {
+      map.addSource('user-gps-radius', { type: 'geojson', data: circleData });
+      map.addLayer({
+        id: 'user-gps-radius-fill',
+        type: 'fill',
+        source: 'user-gps-radius',
+        paint: {
+          'fill-color': '#B8F34A',
+          'fill-opacity': darkMode ? 0.12 : 0.18,
+        },
+      });
+      map.addLayer({
+        id: 'user-gps-radius-line',
+        type: 'line',
+        source: 'user-gps-radius',
+        paint: {
+          'line-color': darkMode ? '#B8F34A' : '#3F6212',
+          'line-width': 2,
+          'line-dasharray': [3, 2],
+        },
+      });
+    }
+  }, [userLat, userLng, radiusKm, mapReady, darkMode]);
+
+  // Step 5: Plot user location marker, MIDC anchors & supplier pins
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !bundle) return;
 
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
+
+    // User's live GPS / Selected Plant Location marker
+    const userPin = document.createElement('div');
+    userPin.style.width = '16px';
+    userPin.style.height = '16px';
+    userPin.style.borderRadius = '9999px';
+    userPin.style.backgroundColor = '#B8F34A';
+    userPin.style.border = '3px solid #09090B';
+    userPin.style.boxShadow = '0 0 0 4px rgba(184, 243, 74, 0.35)';
+    userPin.title = `${userLabel} (${radiusKm} km radius)`;
+    const userPopup = new maplibregl.Popup({ offset: 14, closeButton: false }).setText(
+      `Your Location · ${userLabel} (${radiusKm} km radius)`
+    );
+    const userMarker = new maplibregl.Marker({ element: userPin })
+      .setLngLat([userLng, userLat])
+      .setPopup(userPopup)
+      .addTo(map);
+    markersRef.current.push(userMarker);
 
     // Verified MIDC zone anchors
     for (const area of MAHARASHTRA_INDUSTRIAL_AREAS) {
@@ -636,17 +714,20 @@ export function SupplierMap({
       markersRef.current.push(marker);
     }
 
-    // Supplier & participating factory markers
+    // Supplier, participating factory & repair shop markers
     for (const sup of suppliers) {
       const isFactory = sup.entityType === 'participating_factory';
+      const isRepairShop = sup.entityType === 'repair_shop';
       const el = document.createElement('button');
       el.type = 'button';
       el.setAttribute('aria-label', `${sup.businessName}${sup.isDemo ? ' (Demo record)' : ''}`);
-      el.style.width = isFactory ? '13px' : '12px';
-      el.style.height = isFactory ? '13px' : '12px';
-      el.style.borderRadius = isFactory ? '2px' : '9999px';
+      el.style.width = isFactory || isRepairShop ? '13px' : '12px';
+      el.style.height = isFactory || isRepairShop ? '13px' : '12px';
+      el.style.borderRadius = isFactory ? '2px' : isRepairShop ? '3px' : '9999px';
       if (isFactory) {
         el.style.backgroundColor = '#F59E0B';
+      } else if (isRepairShop) {
+        el.style.backgroundColor = '#10B981';
       } else if (sup.isDemo) {
         el.style.backgroundColor = darkMode ? '#F4F4F2' : '#09090B';
       } else {
@@ -744,13 +825,16 @@ export function SupplierMap({
     } else if (activePreset === 'maharashtra') {
       map.flyTo({ center: [76.2, 19.35], zoom: 5.8, duration: 750 });
     }
-  }, [suppliers, selectedDistrict, onSelectSupplier, bundle, darkMode]);
+  }, [suppliers, selectedDistrict, onSelectSupplier, bundle, darkMode, userLat, userLng, userLabel, radiusKm]);
 
   const flyToPreset = (preset: MapScopePreset) => {
     setActivePreset(preset);
     const map = mapRef.current;
     if (!map) return;
-    if (preset === 'india') {
+    if (preset === 'nearby') {
+      const zoom = radiusKm <= 15 ? 11.2 : radiusKm <= 35 ? 10.1 : radiusKm <= 65 ? 9.2 : 8.5;
+      map.flyTo({ center: [userLng, userLat], zoom, duration: 750 });
+    } else if (preset === 'india') {
       map.fitBounds(
         [
           [68.0, 6.5],
@@ -758,6 +842,8 @@ export function SupplierMap({
         ],
         { padding: 24, duration: 750 }
       );
+    } else if (preset === 'nagpur') {
+      map.flyTo({ center: [79.01, 21.075], zoom: 10.6, duration: 750 });
     } else if (preset === 'mmr') {
       map.flyTo({ center: [72.98, 19.12], zoom: 9.6, duration: 750 });
     } else {
@@ -777,9 +863,10 @@ export function SupplierMap({
       <div className="px-3 py-2.5 border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 bg-[#F4F4F2]/80 dark:bg-[#111114] flex flex-wrap items-center justify-between gap-2.5 text-xs">
         <div className="inline-flex rounded-md bg-white dark:bg-[#18181B] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 overflow-hidden">
           {[
+            ['nearby', `Near Me (${radiusKm} km)`],
+            ['nagpur', 'Nagpur / MIHAN'],
             ['maharashtra', 'Maharashtra'],
             ['mmr', 'MMR Belt'],
-            ['india', 'All India'],
           ].map(([id, label], idx) => (
             <button
               key={id}
@@ -901,27 +988,27 @@ export function SupplierMap({
         )}
       </div>
 
-      {/* Dedicated Bottom Legend Bar (clearly differentiates DEMO vs verified vs MIDC anchors) */}
+      {/* Dedicated Bottom Legend Bar */}
       <div className="px-3 py-2 border-t border-[#09090B]/10 dark:border-[#F4F4F2]/10 bg-[#F4F4F2]/80 dark:bg-[#111114] text-[11px] font-mono flex flex-wrap items-center gap-x-4 gap-y-1.5 text-zinc-700 dark:text-[#A1A1AA]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-4 border-t-2 border-dashed border-[#4D7C0F] dark:border-[#B8F34A] inline-block" />
-          Industrial Corridors
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-[#B8F34A] border border-[#09090B] inline-block" />
-          Verified Supplier
+          <span className="w-3 h-3 rounded-full bg-[#B8F34A] border-2 border-[#09090B] inline-block" />
+          Your Location ({radiusKm} km)
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-[#09090B] dark:bg-[#F4F4F2] border-2 border-[#F59E0B] inline-block" />
-          DEMO Sample Supplier
+          Local Dealer
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="w-2.5 h-2.5 rounded-[2px] bg-[#F59E0B] border border-[#09090B] inline-block" />
-          Factory Surplus (DEMO)
+          Factory Surplus
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-[3px] bg-[#10B981] border border-[#09090B] inline-block" />
+          Repair Bay
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="w-2 h-2 rounded-full bg-zinc-500 inline-block" />
-          MIDC Zone Anchor ({MAHARASHTRA_INDUSTRIAL_AREAS.length})
+          MIDC / MIHAN Hub
         </span>
       </div>
     </div>

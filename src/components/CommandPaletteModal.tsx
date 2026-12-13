@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   BellRing,
+  Box,
   Building2,
   Compass,
   Database,
@@ -19,14 +20,17 @@ import {
   ShieldCheck,
   Sun,
   X,
+  Zap,
 } from 'lucide-react';
 import { MAHARASHTRA_36_DISTRICTS } from '../data/maharashtraDistrictsMaster';
 import type { AdminTab } from './AdminDashboard';
 
 export type CommandView =
   | 'landing'
+  | 'pilot'
   | 'board'
   | 'discover'
+  | 'catalog3d'
   | 'parser'
   | 'alerts'
   | 'suppliers'
@@ -105,6 +109,15 @@ export function CommandPaletteModal({
         action: () => onNavigate('landing'),
       },
       {
+        id: 'nav-pilot',
+        group: 'DISCOVER',
+        title: 'Cluster Pilot Hub (Bhosari / MIHAN)',
+        subtitle: 'Line-down 45m pickup holds, repair shops, messy register OCR & 3-stage rollout',
+        keywords: 'pilot bhosari chakan mihan hingna nagpur pune line down hold repair shop register',
+        icon: Zap,
+        action: () => onNavigate('pilot'),
+      },
+      {
         id: 'nav-discover',
         group: 'DISCOVER',
         title: 'Spare Part Search & 8-Stage Match',
@@ -114,13 +127,13 @@ export function CommandPaletteModal({
         action: () => onNavigate('discover'),
       },
       {
-        id: 'nav-districts',
+        id: 'nav-catalog3d',
         group: 'DISCOVER',
-        title: '36-District Intelligence Database',
-        subtitle: '397 verified industrial companies across all 36 Maharashtra districts',
-        keywords: 'districts maharashtra database midc directory 36',
-        icon: Database,
-        action: () => onNavigate('districts'),
+        title: '3D Industrial Assembly Catalogue',
+        subtitle: 'Exploded mechanical inspection across bearings, transmission, motors, pumps & valves',
+        keywords: '3d catalog models exploded bearing motor pump gearbox valve compressor conveyor',
+        icon: Box,
+        action: () => onNavigate('catalog3d'),
       },
       {
         id: 'nav-suppliers',
@@ -188,15 +201,6 @@ export function CommandPaletteModal({
         icon: BellRing,
         action: () => onNavigate('alerts'),
       },
-      {
-        id: 'op-about',
-        group: 'OPERATE',
-        title: 'Verification & Data Provenance',
-        subtitle: '6-level verification framework and zero-fabrication rules',
-        keywords: 'about provenance verification rules honesty',
-        icon: ShieldCheck,
-        action: () => onNavigate('about'),
-      },
     ];
 
     // Admin-only GOVERN commands (strictly hidden for public/non-admin users)
@@ -211,6 +215,24 @@ export function CommandPaletteModal({
               keywords: 'admin govern overview metrics',
               icon: LayoutDashboard,
               action: () => onOpenGovernance('overview'),
+            },
+            {
+              id: 'gov-districts-db',
+              group: 'GOVERN',
+              title: 'District Registry & Coverage',
+              subtitle: 'Maharashtra industrial district records and quality monitoring',
+              keywords: 'districts maharashtra database midc directory',
+              icon: Database,
+              action: () => onNavigate('districts'),
+            },
+            {
+              id: 'gov-provenance',
+              group: 'GOVERN',
+              title: 'Verification & Data Provenance',
+              subtitle: '6-level verification framework and audit standards',
+              keywords: 'about provenance verification rules honesty',
+              icon: ShieldCheck,
+              action: () => onNavigate('about'),
             },
             {
               id: 'gov-verification',
@@ -536,7 +558,9 @@ export function CommandPaletteModal({
                 <span>↵ Open</span>
                 <span>ESC Dismiss</span>
               </div>
-              <span className="tabular-nums">36 Districts · 397 Verified Records</span>
+              <span className="tabular-nums">
+                {isAdmin ? 'Admin · Full Governance Access' : 'Nearby MIDC & MIHAN Spares'}
+              </span>
             </div>
           </motion.div>
         </motion.div>

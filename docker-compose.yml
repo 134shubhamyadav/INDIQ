@@ -1,4 +1,5 @@
-# Optional self-hosted local deployment stack with PostgreSQL 16 + pgvector
+# Optional self-hosted reference stack (PostgreSQL 16 + pgvector schema reference).
+# Note: The default runtime uses Firebase Firestore + Express API; set POSTGRES_PASSWORD before running Compose.
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -7,7 +8,7 @@ services:
     environment:
       POSTGRES_DB: indiq
       POSTGRES_USER: indiq_user
-      POSTGRES_PASSWORD: change_me_in_production
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your environment}
     ports:
       - "5432:5432"
     volumes:

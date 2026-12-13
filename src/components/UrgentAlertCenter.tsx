@@ -54,7 +54,16 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
   const [prefs, setPrefs] = useState<SavedWebhookPrefs>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_SETTINGS);
-      if (raw) return JSON.parse(raw) as SavedWebhookPrefs;
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<SavedWebhookPrefs>;
+        return {
+          ntfyTopic: parsed.ntfyTopic || 'indiq-maharashtra-alerts',
+          callmebotPhone: parsed.callmebotPhone || '',
+          callmebotApiKey: '',
+          textbeltPhone: parsed.textbeltPhone || '',
+          customWebhookUrl: parsed.customWebhookUrl || '',
+        };
+      }
     } catch {
       // ignore
     }
@@ -90,7 +99,9 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(prefs));
+      // Never persist API keys to browser localStorage
+      const { callmebotApiKey: _omitKey, ...safePrefs } = prefs;
+      localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(safePrefs));
     } catch {
       // ignore
     }
@@ -185,10 +196,10 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
         <div className="text-xs font-mono uppercase tracking-[0.14em] text-amber-600 dark:text-amber-400 font-semibold">
           Urgent Downtime Notification Module · 100% Free Webhook & Direct Gateways
         </div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
+        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#09090B] dark:text-[#F4F4F2]">
           Broadcast urgent WhatsApp, SMS & push webhook alerts to nearby suppliers
         </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
+        <p className="text-sm text-zinc-600 dark:text-zinc-400 max-w-3xl">
           When a production machine stops, INDIQ locates suppliers and surplus factories within your
           Maharashtra MIDC radius and dispatches zero-cost webhook alerts (`ntfy.sh`, CallMeBot
           WhatsApp, TextBelt free SMS, signed Make/Zapier/Discord/Slack webhooks, plus direct{' '}
@@ -198,20 +209,20 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
 
       <form onSubmit={handleBroadcast} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Breakdown RFQ Details */}
-        <div className="lg:col-span-6 p-6 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-4">
-          <h2 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">
+        <div className="lg:col-span-6 p-6 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-4">
+          <h2 className="font-display font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
             1. Breakdown Spare Part & Maharashtra Radius
           </h2>
 
           <div className="space-y-3 text-xs">
             <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                 Required Spare Component
               </label>
               <select
                 value={partId}
                 onChange={(e) => setPartId(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
               >
                 {catalogParts.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -223,7 +234,7 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   Quantity Required
                 </label>
                 <input
@@ -232,17 +243,17 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                   max={10000}
                   value={quantity}
                   onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   Priority Level
                 </label>
                 <select
                   value={urgency}
                   onChange={(e) => setUrgency(e.target.value as typeof urgency)}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                 >
                   <option value="breakdown_critical">Breakdown Critical (Line Stopped)</option>
                   <option value="urgent_24h">Urgent (Need Within 24h)</option>
@@ -252,13 +263,13 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   Factory MIDC Zone
                 </label>
                 <select
                   value={originAreaId}
                   onChange={(e) => setOriginAreaId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                 >
                   {MAHARASHTRA_INDUSTRIAL_AREAS.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -268,13 +279,13 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                 </select>
               </div>
               <div>
-                <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   Supplier Alert Radius
                 </label>
                 <select
                   value={radiusKm}
                   onChange={(e) => setRadiusKm(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
                 >
                   <option value={25}>Within 25 km (Same MIDC)</option>
                   <option value={60}>Within 60 km (District Belt)</option>
@@ -285,7 +296,7 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
             </div>
 
             <div>
-              <label className="block font-semibold text-slate-600 dark:text-slate-400 mb-1">
+              <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                 Breakdown / Technical Dispatch Notes
               </label>
               <textarea
@@ -293,29 +304,29 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="e.g. Gate #2 emergency pickup vehicle ready; strictly need C3 clearance & rubber seal..."
-                className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
               />
             </div>
           </div>
         </div>
 
         {/* Right: Free Webhook Channels */}
-        <div className="lg:col-span-6 p-6 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-4">
-          <h2 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">
+        <div className="lg:col-span-6 p-6 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-4">
+          <h2 className="font-display font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
             2. Free Delivery Channels & Webhooks (Zero Paid SMS/WhatsApp APIs)
           </h2>
 
           <div className="space-y-3 text-xs">
             {/* ntfy.sh */}
-            <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800 space-y-2">
-              <label className="flex items-center justify-between cursor-pointer font-semibold text-[#0F172A] dark:text-white">
+            <div className="p-3.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 space-y-2">
+              <label className="flex items-center justify-between cursor-pointer font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                 <span className="inline-flex items-center gap-2">
                   <input
                     type="checkbox"
                     checked={selectedChannels.includes('ntfy')}
                     onChange={() => toggleChannel('ntfy')}
                   />
-                  <BellRing className="w-4 h-4 text-[#0284C7]" />
+                  <BellRing className="w-4 h-4 text-[#09090B] dark:text-[#B8F34A]" />
                   ntfy.sh Instant Push Webhook (100% Free, Zero Signup)
                 </span>
                 <span className="font-mono text-[10px] text-emerald-600">LIVE FREE</span>
@@ -327,9 +338,9 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                     value={prefs.ntfyTopic}
                     onChange={(e) => setPrefs({ ...prefs, ntfyTopic: e.target.value })}
                     placeholder="indiq-pune-alerts"
-                    className="w-full px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-700 font-mono"
+                    className="w-full px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-700 font-mono"
                   />
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-zinc-500">
                     Subscribe free at <span className="font-mono">https://ntfy.sh/{prefs.ntfyTopic || 'indiq-maharashtra-alerts'}</span> on mobile or desktop.
                   </p>
                 </div>
@@ -337,8 +348,8 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
             </div>
 
             {/* CallMeBot Free WhatsApp */}
-            <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800 space-y-2">
-              <label className="flex items-center justify-between cursor-pointer font-semibold text-[#0F172A] dark:text-white">
+            <div className="p-3.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 space-y-2">
+              <label className="flex items-center justify-between cursor-pointer font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                 <span className="inline-flex items-center gap-2">
                   <input
                     type="checkbox"
@@ -348,7 +359,7 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                   <MessageSquare className="w-4 h-4 text-emerald-600" />
                   CallMeBot Free WhatsApp Webhook
                 </span>
-                <span className="font-mono text-[10px] text-slate-500">OPTIONAL FREE</span>
+                <span className="font-mono text-[10px] text-zinc-500">OPTIONAL FREE</span>
               </label>
               {selectedChannels.includes('callmebot_whatsapp') && (
                 <div className="pl-6 grid grid-cols-2 gap-2">
@@ -357,32 +368,32 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                     value={prefs.callmebotPhone}
                     onChange={(e) => setPrefs({ ...prefs, callmebotPhone: e.target.value })}
                     placeholder="+9198XXXXXXXX"
-                    className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-700 font-mono"
+                    className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-700 font-mono"
                   />
                   <input
                     type="password"
                     value={prefs.callmebotApiKey}
                     onChange={(e) => setPrefs({ ...prefs, callmebotApiKey: e.target.value })}
                     placeholder="CallMeBot free key"
-                    className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-700 font-mono"
+                    className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-700 font-mono"
                   />
                 </div>
               )}
             </div>
 
             {/* TextBelt Free SMS */}
-            <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800 space-y-2">
-              <label className="flex items-center justify-between cursor-pointer font-semibold text-[#0F172A] dark:text-white">
+            <div className="p-3.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 space-y-2">
+              <label className="flex items-center justify-between cursor-pointer font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                 <span className="inline-flex items-center gap-2">
                   <input
                     type="checkbox"
                     checked={selectedChannels.includes('textbelt_sms')}
                     onChange={() => toggleChannel('textbelt_sms')}
                   />
-                  <Smartphone className="w-4 h-4 text-[#0284C7]" />
+                  <Smartphone className="w-4 h-4 text-[#09090B] dark:text-[#B8F34A]" />
                   TextBelt Free SMS Webhook (1 free SMS/day)
                 </span>
-                <span className="font-mono text-[10px] text-slate-500">OPTIONAL FREE</span>
+                <span className="font-mono text-[10px] text-zinc-500">OPTIONAL FREE</span>
               </label>
               {selectedChannels.includes('textbelt_sms') && (
                 <div className="pl-6">
@@ -391,25 +402,25 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                     value={prefs.textbeltPhone}
                     onChange={(e) => setPrefs({ ...prefs, textbeltPhone: e.target.value })}
                     placeholder="+9198XXXXXXXX"
-                    className="w-full px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-700 font-mono"
+                    className="w-full px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-700 font-mono"
                   />
                 </div>
               )}
             </div>
 
             {/* Custom Automation Webhook */}
-            <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800 space-y-2">
-              <label className="flex items-center justify-between cursor-pointer font-semibold text-[#0F172A] dark:text-white">
+            <div className="p-3.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 space-y-2">
+              <label className="flex items-center justify-between cursor-pointer font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                 <span className="inline-flex items-center gap-2">
                   <input
                     type="checkbox"
                     checked={selectedChannels.includes('custom_webhook')}
                     onChange={() => toggleChannel('custom_webhook')}
                   />
-                  <Webhook className="w-4 h-4 text-[#0284C7]" />
+                  <Webhook className="w-4 h-4 text-[#09090B] dark:text-[#B8F34A]" />
                   Signed HTTPS Webhook (Make / Zapier / Discord / Slack / Webhook.site)
                 </span>
-                <span className="font-mono text-[10px] text-slate-500">HMAC-SHA256</span>
+                <span className="font-mono text-[10px] text-zinc-500">HMAC-SHA256</span>
               </label>
               {selectedChannels.includes('custom_webhook') && (
                 <div className="pl-6">
@@ -418,13 +429,13 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                     value={prefs.customWebhookUrl}
                     onChange={(e) => setPrefs({ ...prefs, customWebhookUrl: e.target.value })}
                     placeholder="https://webhook.site/... or https://discord.com/api/webhooks/..."
-                    className="w-full px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-700 font-mono"
+                    className="w-full px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-700 font-mono"
                   />
                 </div>
               )}
             </div>
 
-            <div className="text-[11px] text-slate-500">
+            <div className="text-[11px] text-zinc-500">
               Direct zero-cost WhatsApp (<span className="font-mono">wa.me</span>) & SMS (<span className="font-mono">sms:</span>) links are always generated for every nearby supplier matched.
             </div>
           </div>
@@ -444,35 +455,35 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
       {activeResult && (
         <section className="space-y-5">
           {/* Webhook Delivery Receipts */}
-          <div className="p-6 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="p-6 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="text-xs font-mono text-amber-600 dark:text-amber-400 font-semibold">
                   {activeResult.rfqNumber} · {activeResult.originAreaName} ({activeResult.radiusKm} km radius)
                 </div>
-                <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-white">
+                <h2 className="font-display text-lg font-bold text-[#09090B] dark:text-[#F4F4F2]">
                   Webhook Delivery Receipts & Formatted Dispatch Text
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => void handleCopyMessage(activeResult.alertMessage)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-semibold cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
                 Copy Alert Message
               </button>
             </div>
 
-            <pre className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800 text-xs font-mono text-slate-700 dark:text-slate-300 whitespace-pre-wrap">
+            <pre className="p-3.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 text-xs font-mono text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
               {activeResult.alertMessage}
             </pre>
 
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
+            <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl">
               {activeResult.receipts.map((rc) => (
                 <div key={rc.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                   <div className="space-y-0.5">
-                    <div className="font-semibold text-[#0F172A] dark:text-white flex items-center gap-1.5">
+                    <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2] flex items-center gap-1.5">
                       {rc.status === 'delivered' || rc.status === 'ready_for_manual_send' ? (
                         <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                       ) : (
@@ -480,13 +491,13 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                       )}
                       {rc.targetLabel}
                     </div>
-                    <div className="text-slate-500 font-mono">
+                    <div className="text-zinc-500 font-mono">
                       {rc.maskedEndpoint} · {rc.latencyMs} ms
                       {rc.signaturePreview ? ` · Sig ${rc.signaturePreview}` : ''}
                     </div>
-                    <div className="text-slate-600 dark:text-slate-300">{rc.message}</div>
+                    <div className="text-zinc-600 dark:text-zinc-300">{rc.message}</div>
                   </div>
-                  <span className="font-mono font-semibold uppercase text-xs text-[#0284C7] shrink-0">
+                  <span className="font-mono font-semibold uppercase text-xs text-[#09090B] dark:text-[#B8F34A] shrink-0">
                     {rc.status.replace(/_/g, ' ')}
                   </span>
                 </div>
@@ -495,35 +506,35 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
           </div>
 
           {/* Nearby Matched Maharashtra Suppliers */}
-          <div className="p-6 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-4">
+          <div className="p-6 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-4">
             <div>
-              <h3 className="font-display text-base font-bold text-[#0F172A] dark:text-white">
+              <h3 className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
                 Nearby Maharashtra Suppliers Targeted ({activeResult.recipients.length})
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-zinc-500 mt-0.5">
                 Ranked by confirmed stock match and Haversine distance from {activeResult.originAreaName}. Sample supplier phone numbers are labeled DEMO.
               </p>
             </div>
 
             {activeResult.recipients.length === 0 ? (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-zinc-500">
                 No suppliers matched within {activeResult.radiusKm} km. Increase radius to 150 km or 400 km to cover adjacent Maharashtra industrial belts.
               </p>
             ) : (
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl">
+              <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl">
                 {activeResult.recipients.map((sup) => (
                   <div
                     key={sup.supplierId}
                     className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                   >
                     <div className="space-y-0.5">
-                      <div className="font-semibold text-[#0F172A] dark:text-white">
+                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                         {sup.supplierName}
                         {sup.hasPartInStock ? ' · Stock Listed' : ''}
                         {sup.isSurplusHolder ? ' · Surplus Holder' : ''}
                         {sup.isDemo ? ' · DEMO' : ''}
                       </div>
-                      <div className="text-slate-500 font-mono">
+                      <div className="text-zinc-500 font-mono">
                         {sup.industrialAreaName}, {sup.district} · ~{sup.distanceKm} km · Level {sup.verificationLevel} · {sup.contactPhone}
                       </div>
                     </div>
@@ -539,7 +550,7 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                       </a>
                       <a
                         href={sup.smsUrl}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-[#0F172A] dark:text-white font-semibold"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-zinc-300 dark:border-zinc-700 text-[#09090B] dark:text-[#F4F4F2] font-semibold"
                       >
                         SMS
                       </a>
@@ -555,17 +566,17 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
       {/* Broadcast History */}
       {history.length > 0 && (
         <section className="space-y-3">
-          <h3 className="font-display text-base font-bold text-[#0F172A] dark:text-white">
+          <h3 className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
             Recent Urgent Broadcast Log ({history.length})
           </h3>
-          <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 text-xs">
+          <div className="divide-y divide-zinc-200 dark:divide-zinc-800 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 text-xs">
             {history.slice(0, 6).map((item) => (
               <div key={item.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <div className="font-mono font-semibold text-[#0284C7]">
+                  <div className="font-mono font-semibold text-[#09090B] dark:text-[#B8F34A]">
                     {item.rfqNumber} · {item.partName} ({item.quantity} qty)
                   </div>
-                  <div className="text-slate-500">
+                  <div className="text-zinc-500">
                     {item.originAreaName} ({item.radiusKm} km) · {item.recipients.length} suppliers ·{' '}
                     {item.receipts.filter((r) => r.status === 'delivered').length} live webhook(s) delivered
                   </div>
@@ -573,7 +584,7 @@ export function UrgentAlertCenter({ prefillPart, prefillNotes = '' }: UrgentAler
                 <button
                   type="button"
                   onClick={() => setActiveResult(item)}
-                  className="font-semibold text-[#0284C7] hover:underline cursor-pointer self-start sm:self-auto"
+                  className="font-semibold text-[#09090B] dark:text-[#B8F34A] hover:underline cursor-pointer self-start sm:self-auto"
                 >
                   Inspect Log →
                 </button>

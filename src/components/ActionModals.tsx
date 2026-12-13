@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { BellRing, Box, Factory, FileText, GitCompare, Image as ImageIcon, Loader2, ShieldAlert, X } from 'lucide-react';
+import { BellRing, Box, Camera, CheckCircle2, Clock, Factory, FileText, GitCompare, Loader2, Ruler, ShieldAlert, Wrench, X, Zap } from 'lucide-react';
 import { useIndiq } from '../context/IndiqContext';
+import { useUserLocation } from '../context/LocationContext';
 import { MAHARASHTRA_DISTRICTS, MAHARASHTRA_INDUSTRIAL_AREAS } from '../data/maharashtraAreas';
 import { computeFreshnessLabel } from '../lib/matchingEngine';
 import {
@@ -8,34 +9,39 @@ import {
   type CatalogPart,
   type NearbySupplierOffer,
 } from '../types/indiq';
+import { PartTechnicalDiagram } from './PartTechnicalDiagram';
 import { PartVisual } from './PartVisual';
 import { Industrial3DViewport } from './three/Industrial3DViewport';
-import type { IndustrialModelKind } from './three/industrialModels';
-
-function resolvePart3DModel(imageKey: CatalogPart['imageKey']): IndustrialModelKind | null {
-  if (imageKey === 'bearing') return 'bearing';
-  if (imageKey === 'motor') return 'motor';
-  if (imageKey === 'hydraulic') return 'pump';
-  if (imageKey === 'gearbox') return 'gearbox';
-  return null;
-}
+import { resolveVisualModelForPart } from './three/modelRegistry';
 
 export function PartDetailModal({
   part,
   onClose,
   onOpenRfq,
   onOpenSurplusRequest,
+  onOpenExpressHold,
 }: {
   part: CatalogPart;
   onClose: () => void;
   onOpenRfq: (part: CatalogPart) => void;
   onOpenSurplusRequest: (part: CatalogPart, offer: NearbySupplierOffer) => void;
+  onOpenExpressHold?: (part: CatalogPart, offer: NearbySupplierOffer) => void;
 }) {
   const { inventory, suppliers, comparePartIds, toggleComparePart, darkMode } = useIndiq();
-  const partListings = inventory.filter((i) => i.partId === part.id);
+  const { distanceFromUserKm, estimatePickupMinutes, radiusKm } = useUserLocation();
+
+  const partListings = inventory
+    .filter((i) => i.partId === part.id)
+    .map((inv) => {
+      const sup = suppliers.find((s) => s.id === inv.supplierId);
+      const distKm = sup ? distanceFromUserKm(sup.lat, sup.lng) : null;
+      return { inv, sup, distKm };
+    })
+    .sort((a, b) => (a.distKm ?? 9999) - (b.distKm ?? 9999));
+
   const inCompare = comparePartIds.includes(part.id);
-  const model3D = resolvePart3DModel(part.imageKey);
-  const [inspect3D, setInspect3D] = useState(false);
+  const model3D = resolveVisualModelForPart(part);
+  const [visualTab, setVisualTab] = useState<'photo' | 'diagram' | '3d'>('photo');
 
   return (
     <div
@@ -48,7 +54,7 @@ export function PartDetailModal({
         <div className="sticky top-0 z-10 bg-white/95 dark:bg-[#111114]/95 backdrop-blur-sm border-b border-[#09090B]/10 dark:border-[#F4F4F2]/10 px-6 py-4 flex items-start justify-between gap-4">
           <div>
             <div className="text-xs font-mono text-zinc-500 dark:text-[#B8F34A]">
-              {part.category} · {part.sku} · {part.manufacturer}
+              {part.department ?? part.category} · {part.subType} · {part.manufacturer}
             </div>
             <h2 className="font-editorial text-xl font-medium text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
               {part.name}
@@ -67,77 +73,110 @@ export function PartDetailModal({
         <div className="p-6 space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
             <div className="md:col-span-5 space-y-2">
-              {model3D && (
-                <div className="inline-flex rounded-md bg-[#F4F4F2] dark:bg-[#18181B] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 p-0.5 text-[11px] font-mono">
+              <div className="inline-flex rounded-md bg-[#F4F4F2] dark:bg-[#18181B] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 p-0.5 text-[11px] font-mono">
+                <button
+                  type="button"
+                  onClick={() => setVisualTab('photo')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded whitespace-nowrap cursor-pointer ${
+                    visualTab === 'photo'
+                      ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold'
+                      : 'text-zinc-600 dark:text-[#A1A1AA]'
+                  }`}
+                >
+                  <Camera className="w-3 h-3" />
+                  Photo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisualTab('diagram')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded whitespace-nowrap cursor-pointer ${
+                    visualTab === 'diagram'
+                      ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold'
+                      : 'text-zinc-600 dark:text-[#A1A1AA]'
+                  }`}
+                >
+                  <Ruler className="w-3 h-3" />
+                  2D Diagram
+                </button>
+                {model3D && (
                   <button
                     type="button"
-                    onClick={() => setInspect3D(false)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer ${
-                      !inspect3D
-                        ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold'
-                        : 'text-zinc-600 dark:text-[#A1A1AA]'
-                    }`}
-                  >
-                    <ImageIcon className="w-3 h-3" />
-                    2D Reference
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInspect3D(true)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded cursor-pointer ${
-                      inspect3D
+                    onClick={() => setVisualTab('3d')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded whitespace-nowrap cursor-pointer ${
+                      visualTab === '3d'
                         ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold'
                         : 'text-zinc-600 dark:text-[#A1A1AA]'
                     }`}
                   >
                     <Box className="w-3 h-3" />
-                    3D Exploded
+                    3D View
                   </button>
-                </div>
-              )}
+                )}
+              </div>
 
-              {inspect3D && model3D ? (
+              {visualTab === '3d' && model3D ? (
                 <Industrial3DViewport
                   model={model3D}
                   allowModelSwitch={false}
                   darkMode={darkMode}
-                  heightClass="h-[260px]"
+                  heightClass="h-[250px]"
                   compact
                 />
+              ) : visualTab === 'diagram' ? (
+                <div className="rounded-lg overflow-hidden border border-[#09090B]/12 dark:border-[#F4F4F2]/12">
+                  <PartTechnicalDiagram part={part} className="w-full h-56" />
+                </div>
               ) : (
                 <div className="rounded-lg overflow-hidden border border-[#09090B]/12 dark:border-[#F4F4F2]/12">
-                  <PartVisual part={part} className="w-full h-52" />
+                  <PartVisual part={part} className="w-full h-56" allowToggle={false} />
                 </div>
               )}
             </div>
 
             <div className="md:col-span-7 space-y-3">
               <p className="text-sm text-zinc-600 dark:text-[#A1A1AA] leading-relaxed">{part.description}</p>
-              <div className="grid grid-cols-2 gap-3 text-xs pt-2">
+              <div className="grid grid-cols-2 gap-3 text-xs pt-1">
                 <div>
                   <span className="text-zinc-500 dark:text-[#A1A1AA] block">Manufacturer Part No.</span>
                   <span className="font-mono font-semibold text-[#09090B] dark:text-[#F4F4F2]">{part.mpn}</span>
                 </div>
                 <div>
-                  <span className="text-zinc-500 dark:text-[#A1A1AA] block">Reference Price (DEMO)</span>
-                  <span className="font-mono font-semibold text-[#09090B] dark:text-[#F4F4F2]">
+                  <span className="text-zinc-500 dark:text-[#A1A1AA] block">Estimated Price</span>
+                  <span className="font-mono font-semibold text-[#09090B] dark:text-[#F4F4F2] tabular-nums">
                     ₹{part.referencePriceInr.toLocaleString('en-IN')} / {part.unit}
                   </span>
                 </div>
                 <div>
-                  <span className="text-zinc-500 dark:text-[#A1A1AA] block">Alternative MPNs</span>
+                  <span className="text-zinc-500 dark:text-[#A1A1AA] block">Cross-Reference Codes</span>
                   <span className="font-mono text-zinc-700 dark:text-[#A1A1AA]">
-                    {part.altMpns.length > 0 ? part.altMpns.join(', ') : 'None listed'}
+                    {part.altMpns.length > 0 ? part.altMpns.join(', ') : 'Standard OEM spec'}
                   </span>
                 </div>
                 <div>
-                  <span className="text-zinc-500 dark:text-[#A1A1AA] block">Provenance</span>
-                  <span className="text-zinc-700 dark:text-[#A1A1AA]">
-                    {part.sourceName} · {part.lastUpdated}
+                  <span className="text-zinc-500 dark:text-[#A1A1AA] block">Minimum Order</span>
+                  <span className="font-mono text-zinc-700 dark:text-[#A1A1AA]">
+                    {part.moq} {part.unit}
                   </span>
                 </div>
               </div>
-              <div className="flex flex-wrap gap-2 pt-2">
+
+              {part.fitmentChecklist && part.fitmentChecklist.length > 0 && (
+                <div className="p-3 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[#09090B] dark:text-[#F4F4F2]">
+                    Before-You-Order Fitment Checklist
+                  </div>
+                  <ul className="space-y-1 text-xs text-zinc-600 dark:text-zinc-300">
+                    {part.fitmentChecklist.map((item) => (
+                      <li key={item} className="flex items-start gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-[#B8F34A] mt-0.5 shrink-0" />
+                        <span className="font-mono text-[11px]">{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => {
@@ -147,7 +186,7 @@ export function PartDetailModal({
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#B8F34A] hover:bg-[#a9e838] text-[#09090B] text-xs font-semibold cursor-pointer"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  Create RFQ
+                  Request Quote
                 </button>
                 <button
                   type="button"
@@ -155,7 +194,7 @@ export function PartDetailModal({
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md border border-[#09090B]/15 dark:border-[#F4F4F2]/15 text-xs font-semibold text-[#09090B] dark:text-[#F4F4F2] cursor-pointer"
                 >
                   <GitCompare className="w-3.5 h-3.5" />
-                  {inCompare ? 'Remove from Compare' : 'Add to Compare'}
+                  {inCompare ? 'Remove from Compare' : 'Compare Specs'}
                 </button>
               </div>
             </div>
@@ -163,14 +202,16 @@ export function PartDetailModal({
 
           {/* Technical Specifications Table */}
           <div className="space-y-2">
-            <h3 className="text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
+            <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
               Technical Specifications
             </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 text-xs">
               {Object.entries(part.specifications).map(([k, v]) => (
                 <div key={k}>
-                  <div className="text-slate-500 dark:text-slate-400 font-mono">{k}</div>
-                  <div className="font-mono font-semibold text-[#0F172A] dark:text-white mt-0.5">
+                  <div className="text-zinc-500 dark:text-zinc-400 capitalize">
+                    {k.replace(/([A-Z])/g, ' $1')}
+                  </div>
+                  <div className="font-mono font-semibold text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
                     {String(v)}
                   </div>
                 </div>
@@ -178,66 +219,102 @@ export function PartDetailModal({
             </div>
             <div className="text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2 pt-1">
               <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>Compatibility note: {part.compatibilityNotes}</span>
+              <span>Fitment note: {part.compatibilityNotes}</span>
             </div>
           </div>
 
-          {/* Maharashtra Suppliers & Surplus */}
+          {/* Nearby Sellers Ranked by Live GPS Distance */}
           <div className="space-y-2">
-            <h3 className="text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
-              Maharashtra Supplier & Surplus Stock ({partListings.length})
+            <h3 className="text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+              Nearby Sellers & Ready Stock ({partListings.length} · Nearest First)
             </h3>
             {partListings.length === 0 ? (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                No direct stock listings found. Create an RFQ to receive quotations.
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                No instant stock listed right now. Request a quote to reach verified dealers nearby.
               </p>
             ) : (
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-                {partListings.map((inv) => {
-                  const sup = suppliers.find((s) => s.id === inv.supplierId);
+              <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
+                {partListings.map(({ inv, sup, distKm }) => {
                   const freshness = computeFreshnessLabel(inv.lastConfirmedAt);
+                  const etaMins = distKm !== null ? estimatePickupMinutes(distKm) : null;
+                  const cleanName = inv.supplierName.replace(/\s*\[DEMO[^\]]*\]/gi, '').trim();
+                  const inRadius = distKm !== null && distKm <= radiusKm;
+                  const offerObj: NearbySupplierOffer = {
+                    inventoryId: inv.id,
+                    supplierId: inv.supplierId,
+                    supplierName: cleanName,
+                    supplierType: inv.supplierType,
+                    district: inv.district,
+                    industrialAreaName: inv.industrialAreaName,
+                    distanceKm: distKm,
+                    unitPriceInr: inv.unitPriceInr,
+                    quantity: inv.quantity,
+                    moq: inv.moq,
+                    leadTimeHours: inv.leadTimeHours,
+                    status: inv.status,
+                    isSurplus: inv.isSurplus,
+                    verificationLevel: sup?.verificationLevel ?? 3,
+                    lastConfirmedAt: inv.lastConfirmedAt,
+                    freshnessLabel: freshness,
+                    isDemo: inv.isDemo,
+                  };
                   return (
-                    <div key={inv.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    <div key={inv.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs bg-white dark:bg-[#111317]">
                       <div className="space-y-0.5">
-                        <div className="font-semibold text-[#0F172A] dark:text-white">
-                          {inv.isSurplus && <Factory className="w-3.5 h-3.5 inline mr-1 text-amber-600" />}
-                          {inv.supplierName}
-                          {inv.isDemo ? ' · DEMO' : ''}
+                        <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2] flex flex-wrap items-center gap-1.5">
+                          {inv.supplierType === 'repair_shop' ? (
+                            <Wrench className="w-3.5 h-3.5 text-emerald-600 dark:text-[#B8F34A]" />
+                          ) : inv.isSurplus ? (
+                            <Factory className="w-3.5 h-3.5 text-amber-600" />
+                          ) : null}
+                          <span>{cleanName}</span>
+                          {distKm !== null && (
+                            <span
+                              className={`font-mono text-[11px] tabular-nums ${
+                                inRadius
+                                  ? 'text-emerald-700 dark:text-[#B8F34A]'
+                                  : 'text-zinc-500 dark:text-zinc-400'
+                              }`}
+                            >
+                              · {distKm} km{etaMins ? ` (~${etaMins}m)` : ''}
+                            </span>
+                          )}
                         </div>
-                        <div className="text-slate-500 dark:text-slate-400">
-                          {inv.industrialAreaName}, {inv.district} · {INVENTORY_STATUS_LABELS[inv.status]} ({inv.quantity} qty) · {freshness}
+                        <div className="text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center gap-x-1.5">
+                          <span>{inv.industrialAreaName}, {inv.district}</span>
+                          <span>·</span>
+                          <span>{INVENTORY_STATUS_LABELS[inv.status]} ({inv.quantity} {part.unit})</span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-0.5">
+                            <Clock className="w-3 h-3" /> {freshness}
+                          </span>
                         </div>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="font-mono font-bold text-sm text-[#0F172A] dark:text-white">
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="font-mono font-bold text-sm text-[#09090B] dark:text-[#F4F4F2] tabular-nums">
                           ₹{inv.unitPriceInr.toLocaleString('en-IN')}
                         </span>
+                        {onOpenExpressHold && inv.quantity > 0 && inv.status !== 'out_of_stock' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onOpenExpressHold(part, offerObj);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#B8F34A] text-[#09090B] font-bold hover:brightness-95 whitespace-nowrap cursor-pointer"
+                          >
+                            <Zap className="w-3 h-3" />
+                            45m Hold
+                          </button>
+                        )}
                         {inv.isSurplus && (
                           <button
                             type="button"
                             onClick={() => {
                               onClose();
-                              onOpenSurplusRequest(part, {
-                                inventoryId: inv.id,
-                                supplierId: inv.supplierId,
-                                supplierName: inv.supplierName,
-                                supplierType: inv.supplierType,
-                                district: inv.district,
-                                industrialAreaName: inv.industrialAreaName,
-                                distanceKm: null,
-                                unitPriceInr: inv.unitPriceInr,
-                                quantity: inv.quantity,
-                                moq: inv.moq,
-                                leadTimeHours: inv.leadTimeHours,
-                                status: inv.status,
-                                isSurplus: true,
-                                verificationLevel: sup?.verificationLevel ?? 2,
-                                lastConfirmedAt: inv.lastConfirmedAt,
-                                freshnessLabel: freshness,
-                                isDemo: inv.isDemo,
-                              });
+                              onOpenSurplusRequest(part, offerObj);
                             }}
-                            className="px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
+                            className="px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold whitespace-nowrap cursor-pointer"
                           >
                             Request Surplus
                           </button>
@@ -265,12 +342,17 @@ export function CreateRfqModal({
   onOpenAlertCenter?: (part: CatalogPart, notes?: string) => void;
 }) {
   const { user, profile, handleGoogleSignIn, createNewRfq, notify } = useIndiq();
+  const initialDistrict = profile?.district || 'Nagpur';
+  const initialAreas = MAHARASHTRA_INDUSTRIAL_AREAS.filter((a) => a.district === initialDistrict);
+  const initialArea =
+    (profile?.industrialArea && initialAreas.some((a) => a.name === profile.industrialArea)
+      ? profile.industrialArea
+      : initialAreas[0]?.name) || 'MIHAN SEZ & Hingna MIDC';
+
   const [quantity, setQuantity] = useState(Math.max(part.moq, 2));
   const [urgency, setUrgency] = useState<'standard' | 'urgent_24h' | 'breakdown_critical'>('breakdown_critical');
-  const [district, setDistrict] = useState(profile?.district || 'Pune');
-  const [industrialArea, setIndustrialArea] = useState(
-    profile?.industrialArea || 'Chakan MIDC Phase I–IV'
-  );
+  const [district, setDistrict] = useState(initialDistrict);
+  const [industrialArea, setIndustrialArea] = useState(initialArea);
   const [notes, setNotes] = useState('');
   const [broadcastWebhook, setBroadcastWebhook] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -360,25 +442,35 @@ export function CreateRfqModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Request quotation for ${part.name}`}
+    >
+      <div className="bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="text-xs font-mono text-[#0284C7] dark:text-[#38BDF8]">
+            <div className="text-xs font-mono text-[#09090B] dark:text-[#B8F34A]">
               Request for Quotation · {part.sku}
             </div>
-            <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-white mt-0.5">
+            <h2 className="font-display text-lg font-bold text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
               {part.name}
             </h2>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close RFQ modal"
+            className="text-zinc-400 hover:text-zinc-700 cursor-pointer"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="grid grid-cols-2 gap-4 text-sm">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
               Quantity ({part.unit})
             </label>
             <input
@@ -386,18 +478,18 @@ export function CreateRfqModal({
               min={1}
               max={10000}
               value={quantity}
-              onChange={(e) => setQuantity(Math.max(1, Number(e.target.value)))}
-              className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+              onChange={(e) => setQuantity(Math.min(10000, Math.max(1, Number(e.target.value) || 1)))}
+              className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
               Procurement Urgency
             </label>
             <select
               value={urgency}
               onChange={(e) => setUrgency(e.target.value as typeof urgency)}
-              className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+              className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
             >
               <option value="breakdown_critical">Breakdown Critical (Line Stopped)</option>
               <option value="urgent_24h">Urgent (Within 24h)</option>
@@ -405,7 +497,7 @@ export function CreateRfqModal({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
               Delivery District
             </label>
             <select
@@ -415,7 +507,7 @@ export function CreateRfqModal({
                 const firstArea = MAHARASHTRA_INDUSTRIAL_AREAS.find((a) => a.district === e.target.value);
                 if (firstArea) setIndustrialArea(firstArea.name);
               }}
-              className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+              className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
             >
               {MAHARASHTRA_DISTRICTS.map((d) => (
                 <option key={d} value={d}>
@@ -425,13 +517,13 @@ export function CreateRfqModal({
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
               MIDC Industrial Area
             </label>
             <select
               value={industrialArea}
               onChange={(e) => setIndustrialArea(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+              className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
             >
               {areaOptions.map((a) => (
                 <option key={a.id} value={a.name}>
@@ -443,7 +535,7 @@ export function CreateRfqModal({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+          <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
             Technical Notes (seal preference, machine model, delivery gate)
           </label>
           <textarea
@@ -451,7 +543,7 @@ export function CreateRfqModal({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Specify exact clearance, brand requirement, or urgent dispatch instructions..."
-            className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 text-sm"
+            className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-sm"
           />
         </div>
 
@@ -495,7 +587,7 @@ export function CreateRfqModal({
             type="button"
             disabled={submitting}
             onClick={() => void handleSave('draft')}
-            className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+            className="px-4 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-sm font-semibold text-zinc-700 dark:text-zinc-200 cursor-pointer"
           >
             Save Draft
           </button>
@@ -503,7 +595,7 @@ export function CreateRfqModal({
             type="button"
             disabled={submitting}
             onClick={() => void handleSave('submitted')}
-            className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#0F2C59] hover:bg-[#173D7A] dark:bg-[#0284C7] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-[#09090B] hover:bg-zinc-800 dark:bg-[#B8F34A] dark:hover:brightness-95 text-[#F4F4F2] dark:text-[#09090B] text-sm font-semibold cursor-pointer disabled:opacity-60"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             Submit RFQ to Suppliers
@@ -557,31 +649,41 @@ export function SurplusRequestModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div
+      className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Request surplus stock for ${part.name}`}
+    >
       <form
         onSubmit={handleSubmit}
-        className="bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl"
+        className="bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl"
       >
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="text-xs font-mono text-amber-600 dark:text-amber-400">
               Factory-to-Factory Surplus Transfer Request
             </div>
-            <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-white mt-0.5">
+            <h2 className="font-display text-lg font-bold text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
               {part.name}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
               Holding Factory: {offer.supplierName} ({offer.industrialAreaName}, {offer.district})
             </p>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close surplus request modal"
+            className="text-zinc-400 hover:text-zinc-700 cursor-pointer"
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="grid grid-cols-2 gap-4 text-sm">
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
               Requested Qty (max {offer.quantity})
             </label>
             <input
@@ -589,18 +691,20 @@ export function SurplusRequestModal({
               min={1}
               max={Math.max(1, offer.quantity)}
               value={qty}
-              onChange={(e) => setQty(Math.max(1, Number(e.target.value)))}
-              className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 font-mono"
+              onChange={(e) =>
+                setQty(Math.min(Math.max(1, offer.quantity), Math.max(1, Number(e.target.value) || 1)))
+              }
+              className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+            <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
               Urgency
             </label>
             <select
               value={urgency}
               onChange={(e) => setUrgency(e.target.value as typeof urgency)}
-              className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+              className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
             >
               <option value="breakdown_critical">Breakdown Critical</option>
               <option value="urgent_24h">Urgent (24h)</option>
@@ -610,7 +714,7 @@ export function SurplusRequestModal({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+          <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
             Pickup / Transfer Coordination Notes
           </label>
           <textarea
@@ -618,7 +722,7 @@ export function SurplusRequestModal({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Share maintenance contact window or pickup readiness..."
-            className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 text-sm"
+            className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-sm"
           />
         </div>
 
@@ -626,7 +730,7 @@ export function SurplusRequestModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-sm font-semibold cursor-pointer"
+            className="px-4 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-sm font-semibold cursor-pointer"
           >
             Cancel
           </button>

@@ -10,6 +10,7 @@ import type {
   ParsedSearchIntent,
   PartCategory,
   PartMatchResult,
+  PlantDepartment,
   SupplierProfile,
 } from '../types/indiq';
 
@@ -30,6 +31,10 @@ const SYNONYM_MAP: Record<string, string[]> = {
   screw: ['socket head cap screw', 'din 912', 'allen'],
   sensor: ['proximity', 'pt100', 'rtd', 'encoder', 'transmitter', 'photoelectric'],
   coupling: ['jaw coupling', 'spider', 'tyre coupling', 'gear coupling'],
+  ahp: ['ash handling', 'dome valve', 'inflatable seal', 'knife gate', 'slurry', 'airlock', 'basalt'],
+  ash: ['ash handling', 'dome valve', 'slurry impeller', 'basalt elbow', 'scraper chain'],
+  valve: ['dome valve', 'knife gate', 'gate valve', 'butterfly valve', 'globe valve', 'check valve', 'pulse valve'],
+  boiler: ['steam trap', 'safety relief', 'sight glass', 'pulse-jet', 'baghouse'],
 };
 
 const LOCATION_ALIASES: Array<{ keywords: string[]; label: string; lat: number; lng: number }> = [
@@ -84,6 +89,10 @@ const LOCATION_ALIASES: Array<{ keywords: string[]; label: string; lat: number; 
 ];
 
 const CATEGORY_HINTS: Array<{ category: PartCategory; terms: string[] }> = [
+  { category: 'Ash Handling Spares', terms: ['ash', 'ahp', 'dome valve', 'inflatable seal', 'knife gate', 'slurry', 'cr27', 'impeller', 'volute liner', 'rotary airlock', 'basalt', 'wear elbow', 'esp hopper'] },
+  { category: 'Industrial Valves', terms: ['gate valve', 'ball valve', 'butterfly', 'globe valve', 'check valve', 'nrv', 'actuator', 'flange gasket', 'spiral wound', 'needle valve', 'dn150', 'dn200'] },
+  { category: 'Material Handling', terms: ['idler', 'troughing', 'return roller', 'conveyor', 'scraper chain', 'drag chain', 'crusher hammer', 'clinker'] },
+  { category: 'Boiler & Steam Spares', terms: ['boiler', 'baghouse', 'pulse valve', 'pulse-jet', 'diaphragm kit', 'steam trap', 'safety relief', 'sight glass', 'oil separator', 'ibr'] },
   { category: 'Bearings', terms: ['bearing', '6205', '6206', '6305', '6308', '6004', '22210', '30206', 'nu207', 'ucp', 'pillow block', 'roller'] },
   { category: 'Motors', terms: ['motor', 'ie3', 'ie2', 'induction', 'tefc', 'servo', 'brake motor', '1440 rpm', '2900 rpm'] },
   { category: 'Pumps', terms: ['pump', 'centrifugal', 'gear pump', 'vane pump', 'multistage', 'aodd', 'diaphragm', 'coolant pump', 'mechanical seal'] },
@@ -91,7 +100,6 @@ const CATEGORY_HINTS: Array<{ category: PartCategory; terms: string[] }> = [
   { category: 'Belts & Pulleys', terms: ['belt', 'v-belt', 'spb', 'spa', 'xpa', 'htd', 'timing belt', 'pulley', 'taper-lock', 'bush'] },
   { category: 'Hydraulic Components', terms: ['hydraulic', '4we6', '4we10', 'dsg', 'cetop', 'hose', 'sae 100r2', 'relief valve', 'accumulator', 'viton', 'pump seal'] },
   { category: 'Pneumatic Components', terms: ['pneumatic', 'iso 15552', 'frl', '5/2', 'air tube', 'push-in', 'silencer', 'cylinder'] },
-  { category: 'Industrial Valves', terms: ['ball valve', 'butterfly', 'globe valve', 'check valve', 'nrv', 'steam', 'needle valve', 'solenoid valve'] },
   { category: 'Electrical Components', terms: ['contactor', 'vfd', 'mccb', 'smps', 'overload', 'ssr', 'relay', '24v dc', 'switchgear'] },
   { category: 'Sensors', terms: ['sensor', 'proximity', 'm18', 'm12', 'photoelectric', 'pt100', 'rtd', 'thermocouple', 'transmitter', 'encoder'] },
   { category: 'Filters', terms: ['filter', 'micron', 'coalescing', 'strainer', 'spin-on', 'hydac', 'return line'] },
@@ -267,6 +275,7 @@ export function runMultiStagePartMatching(options: {
   query: string;
   categoryFilter?: PartCategory | 'All';
   districtFilter?: string;
+  departmentFilter?: PlantDepartment | 'All';
   originLat?: number;
   originLng?: number;
   parts?: CatalogPart[];
@@ -309,6 +318,9 @@ export function runMultiStagePartMatching(options: {
   const scored: PartMatchResult[] = [];
 
   for (const part of parts) {
+    if (options.departmentFilter && options.departmentFilter !== 'All' && part.department !== options.departmentFilter) {
+      continue;
+    }
     if (options.categoryFilter && options.categoryFilter !== 'All' && part.category !== options.categoryFilter) {
       continue;
     }

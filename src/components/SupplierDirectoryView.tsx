@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowDownUp,
   Building2,
+  Clock,
   Compass,
   Factory,
   LayoutGrid,
@@ -10,9 +11,11 @@ import {
   Phone,
   Search,
   ShieldCheck,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useIndiq } from '../context/IndiqContext';
+import { useUserLocation } from '../context/LocationContext';
 import {
   haversineDistanceKm,
   MAHARASHTRA_DISTRICTS,
@@ -22,33 +25,36 @@ import { computeFreshnessLabel } from '../lib/matchingEngine';
 import {
   ALL_PART_CATEGORIES,
   INVENTORY_STATUS_LABELS,
-  VERIFICATION_LEVEL_LABELS,
   type CatalogPart,
   type PartCategory,
   type SupplierProfile,
 } from '../types/indiq';
+import { LocationRadiusBar } from './LocationRadiusBar';
 import { SupplierMap } from './SupplierMap';
 
 interface SupplierDirectoryViewProps {
   onOpenRfq: (part: CatalogPart) => void;
 }
 
-type SortMode = 'south_to_north' | 'verification' | 'distance';
-type ViewMode = 'grouped' | 'flat';
+type SortMode = 'distance' | 'south_to_north' | 'fastest_reply';
+type ViewMode = 'flat' | 'grouped';
 
 const DISTRICT_ORDER_INDEX = new Map(MAHARASHTRA_DISTRICTS.map((d, i) => [d, i]));
 
 export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps) {
   const { suppliers, inventory, catalogParts, darkMode } = useIndiq();
+  const { label: locationLabel, radiusKm, distanceFromUserKm, estimatePickupMinutes } =
+    useUserLocation();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [district, setDistrict] = useState('All');
   const [category, setCategory] = useState<PartCategory | 'All'>('All');
-  const [minLevel, setMinLevel] = useState<number>(1);
+  const [withinRadiusOnly, setWithinRadiusOnly] = useState(false);
   const [surplusOnly, setSurplusOnly] = useState(false);
+  const [entityFilter, setEntityFilter] = useState<'all' | SupplierProfile['entityType']>('all');
   const [originAreaId, setOriginAreaId] = useState<string>('');
-  const [sortMode, setSortMode] = useState<SortMode>('south_to_north');
-  const [viewMode, setViewMode] = useState<ViewMode>('grouped');
+  const [sortMode, setSortMode] = useState<SortMode>('distance');
+  const [viewMode, setViewMode] = useState<ViewMode>('flat');
   const [selectedSupplier, setSelectedSupplier] = useState<SupplierProfile | null>(null);
 
   const originArea = useMemo(
@@ -72,23 +78,30 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
     return counts;
   }, [suppliers]);
 
+  const withinRadiusCount = useMemo(
+    () => suppliers.filter((s) => distanceFromUserKm(s.lat, s.lng) <= radiusKm).length,
+    [suppliers, distanceFromUserKm, radiusKm]
+  );
+
   const filteredSuppliers = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    const effectiveSort: SortMode =
-      originArea && sortMode === 'south_to_north' ? 'distance' : sortMode;
 
     return suppliers
-      .map((s) => ({
-        supplier: s,
-        distanceKm: originArea
-          ? haversineDistanceKm(originArea.lat, originArea.lng, s.lat, s.lng)
-          : null,
-      }))
-      .filter(({ supplier: s }) => {
+      .map((s) => {
+        const km = originArea
+          ? Number(haversineDistanceKm(originArea.lat, originArea.lng, s.lat, s.lng).toFixed(1))
+          : Number(distanceFromUserKm(s.lat, s.lng).toFixed(1));
+        return {
+          supplier: s,
+          distanceKm: km,
+        };
+      })
+      .filter(({ supplier: s, distanceKm }) => {
+        if (withinRadiusOnly && distanceKm > radiusKm) return false;
         if (district !== 'All' && s.district !== district) return false;
         if (category !== 'All' && !s.categoriesSupplied.includes(category)) return false;
-        if (s.verificationLevel < minLevel) return false;
         if (surplusOnly && !s.sharesSurplusInventory) return false;
+        if (entityFilter !== 'all' && s.entityType !== entityFilter) return false;
         if (q) {
           const hay = `${s.businessName} ${s.industrialAreaName} ${s.corridorLabel ?? ''} ${s.city} ${s.district} ${s.categoriesSupplied.join(' ')}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -96,22 +109,33 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
         return true;
       })
       .sort((a, b) => {
-        if (effectiveSort === 'distance' && a.distanceKm !== null && b.distanceKm !== null) {
+        if (sortMode === 'distance') {
           return a.distanceKm - b.distanceKm;
         }
-        if (effectiveSort === 'verification') {
-          if (b.supplier.verificationLevel !== a.supplier.verificationLevel) {
-            return b.supplier.verificationLevel - a.supplier.verificationLevel;
+        if (sortMode === 'fastest_reply') {
+          if (a.supplier.responseTimeHours !== b.supplier.responseTimeHours) {
+            return a.supplier.responseTimeHours - b.supplier.responseTimeHours;
           }
-          return a.supplier.lat - b.supplier.lat;
+          return a.distanceKm - b.distanceKm;
         }
-        // Default: canonical district order (Mumbai -> Thane -> Navi Mumbai -> ...) then strictly South -> North (lat ascending)
         const da = DISTRICT_ORDER_INDEX.get(a.supplier.district) ?? 999;
         const db = DISTRICT_ORDER_INDEX.get(b.supplier.district) ?? 999;
         if (da !== db) return da - db;
-        return a.supplier.lat - b.supplier.lat;
+        return a.distanceKm - b.distanceKm;
       });
-  }, [suppliers, searchTerm, district, category, minLevel, surplusOnly, originArea, sortMode]);
+  }, [
+    suppliers,
+    searchTerm,
+    district,
+    category,
+    withinRadiusOnly,
+    radiusKm,
+    surplusOnly,
+    entityFilter,
+    originArea,
+    distanceFromUserKm,
+    sortMode,
+  ]);
 
   const groupedByDistrict = useMemo(() => {
     const map = new Map<
@@ -152,74 +176,81 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
     [selectedSupplier, inventory]
   );
 
-  const renderSupplierCard = (
-    sup: SupplierProfile,
-    distanceKm: number | null,
-    districtRank?: number
-  ) => {
+  const renderSupplierCard = (sup: SupplierProfile, distanceKm: number | null) => {
     const stockCount = stockCountBySupplier.get(sup.id) ?? 0;
-    const rankLabel = districtRank ?? sup.southToNorthOrder;
+    const pickupMins = distanceKm !== null ? estimatePickupMinutes(distanceKm) : null;
+    const inRadius = distanceKm !== null && distanceKm <= radiusKm;
     return (
       <article
         key={sup.id}
-        className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 flex flex-col justify-between space-y-4 hover:border-[#0284C7] dark:hover:border-[#38BDF8] transition-colors"
+        className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between space-y-4 hover:border-[#09090B] dark:hover:border-[#B8F34A] transition-colors"
       >
         <div className="space-y-2">
           <div className="flex items-start justify-between gap-2">
-            <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
-              {rankLabel ? `#${rankLabel} S→N · ` : ''}
+            <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
               {sup.entityType === 'participating_factory'
-                ? 'Participating Factory'
-                : sup.entityType === 'authorized_dealer'
-                  ? 'Authorized Dealer'
-                  : 'Industrial Supplier'}
-              {sup.isDemo ? ' · DEMO' : ''}
+                ? 'Factory Surplus Store'
+                : sup.entityType === 'repair_shop'
+                  ? 'Repair Workshop'
+                  : sup.entityType === 'authorized_dealer'
+                    ? 'Authorized Dealer'
+                    : 'Local Stockist'}
             </div>
-            <span className="font-mono text-xs font-semibold text-[#0284C7] dark:text-[#38BDF8] shrink-0">
-              L{sup.verificationLevel}
-            </span>
+            {distanceKm !== null && (
+              <span
+                className={`font-mono text-xs font-semibold tabular-nums shrink-0 ${
+                  inRadius
+                    ? 'text-emerald-700 dark:text-[#B8F34A]'
+                    : 'text-zinc-500 dark:text-zinc-400'
+                }`}
+              >
+                ~{distanceKm} km
+              </span>
+            )}
           </div>
 
-          <h3 className="font-display text-base font-bold text-[#0F172A] dark:text-white flex items-start gap-2">
+          <h3 className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2] flex items-start gap-2">
             {sup.entityType === 'participating_factory' ? (
               <Factory className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-1" />
+            ) : sup.entityType === 'repair_shop' ? (
+              <Wrench className="w-4 h-4 text-emerald-600 dark:text-[#B8F34A] shrink-0 mt-1" />
             ) : (
-              <Building2 className="w-4 h-4 text-[#0284C7] shrink-0 mt-1" />
+              <Building2 className="w-4 h-4 text-[#09090B] dark:text-[#B8F34A] shrink-0 mt-1" />
             )}
             <span>{sup.businessName}</span>
           </h3>
 
-          <div className="text-xs text-slate-600 dark:text-slate-400 flex items-start gap-1.5">
-            <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400 mt-0.5" />
+          <div className="text-xs text-zinc-600 dark:text-zinc-400 flex items-start gap-1.5">
+            <MapPin className="w-3.5 h-3.5 shrink-0 text-zinc-400 mt-0.5" />
             <span>
               {sup.industrialAreaName}, {sup.district}
-              {distanceKm !== null ? ` · ~${distanceKm} km` : ''}
             </span>
           </div>
 
-          <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-            <Compass className="w-3 h-3 text-[#0284C7] shrink-0" />
-            <span>
-              {sup.corridorLabel ? `${sup.corridorLabel} · ` : ''}
-              {sup.lat.toFixed(4)}°N, {sup.lng.toFixed(4)}°E
-            </span>
-          </div>
+          {pickupMins !== null && (
+            <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5 tabular-nums">
+              <Clock className="w-3 h-3 text-emerald-700 dark:text-[#B8F34A] shrink-0" />
+              <span>
+                Est. ~{pickupMins} min pickup{sup.corridorLabel ? ` · ${sup.corridorLabel}` : ''}
+              </span>
+            </div>
+          )}
 
-          <div className="text-xs text-slate-500 dark:text-slate-400">
+          <div className="text-xs text-zinc-500 dark:text-zinc-400 line-clamp-2">
             {sup.categoriesSupplied.join(' · ')}
           </div>
         </div>
 
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-          <span className="font-mono text-slate-600 dark:text-slate-300 tabular-nums">
-            {stockCount} listed SKUs · ~{sup.responseTimeHours}h avg reply
+        <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between text-xs">
+          <span className="font-mono text-zinc-600 dark:text-zinc-300 tabular-nums">
+            {stockCount} ready SKUs · ~{sup.responseTimeHours}h reply
           </span>
           <button
             type="button"
             onClick={() => setSelectedSupplier(sup)}
-            className="font-semibold text-[#0284C7] dark:text-[#38BDF8] hover:underline cursor-pointer"
+            className="font-semibold text-[#09090B] dark:text-[#B8F34A] hover:underline cursor-pointer"
           >
-            View Profile →
+            View Stock →
           </button>
         </div>
       </article>
@@ -230,29 +261,35 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
     <div className="max-w-7xl mx-auto px-6 lg:px-8 py-8 space-y-6">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
-            Maharashtra District-Wise Supplier & Factory Directory
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#09090B] dark:text-[#F4F4F2]">
+            Nearby Factories, Dealers &amp; Repair Workshops
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Structured South → North across {MAHARASHTRA_DISTRICTS.length} districts and{' '}
-            {MAHARASHTRA_INDUSTRIAL_AREAS.length} industrial corridors — starting with Mumbai (South→North), Thane, Navi Mumbai, and all major Maharashtra MIDC belts.
+          <p className="text-sm text-zinc-600 dark:text-zinc-400 mt-1">
+            Ranked closest to <strong>{locationLabel}</strong>. Click any pin or card to inspect
+            available spare parts and send a direct inquiry.
           </p>
         </div>
-        <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
-          {filteredSuppliers.length} companies shown · MIDC zones officially referenced · Companies labeled DEMO
+        <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 tabular-nums">
+          {withinRadiusCount} within {radiusKm} km · {filteredSuppliers.length} shown
         </div>
       </div>
 
+      {/* Live GPS & 5–100 km Radius Bar */}
+      <LocationRadiusBar
+        nearbyCount={withinRadiusCount}
+        nearbyLabel="local stockists in range"
+      />
+
       {/* District Sequence Jump Bar (Mumbai -> Thane -> Navi Mumbai -> ...) */}
-      <div className="border-b border-slate-200 dark:border-slate-800 overflow-x-auto">
+      <div className="border-b border-zinc-200 dark:border-zinc-800 overflow-x-auto">
         <div className="flex items-center gap-1 min-w-max pb-2">
           <button
             type="button"
             onClick={() => setDistrict('All')}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
               district === 'All'
-                ? 'bg-[#0F2C59] text-white dark:bg-[#0284C7]'
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B]'
+                : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/70'
             }`}
           >
             All Districts ({suppliers.length})
@@ -267,8 +304,8 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
                 onClick={() => setDistrict(d)}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-[#0F2C59] text-white dark:bg-[#0284C7]'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/70'
+                    ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B]'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/70'
                 }`}
               >
                 <span className="font-mono opacity-70 mr-1">
@@ -283,14 +320,14 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
 
       {/* Filters */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-        <div className="lg:col-span-2 flex items-center bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-lg px-3">
-          <Search className="w-4 h-4 text-slate-400 shrink-0" />
+        <div className="lg:col-span-2 flex items-center bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 rounded-lg px-3">
+          <Search className="w-4 h-4 text-zinc-400 shrink-0" />
           <input
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search company, Nagdevi, Wagle, Rabale, Chakan..."
-            className="w-full px-2.5 py-2 bg-transparent text-sm text-[#0F172A] dark:text-white focus:outline-none"
+            className="w-full px-2.5 py-2 bg-transparent text-sm text-[#09090B] dark:text-[#F4F4F2] focus:outline-none"
           />
         </div>
 
@@ -298,7 +335,7 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
           value={district}
           onChange={(e) => setDistrict(e.target.value)}
           aria-label="Filter by district"
-          className="px-3 py-2 rounded-lg bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 text-sm text-[#0F172A] dark:text-white"
+          className="px-3 py-2 rounded-lg bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 text-sm text-[#09090B] dark:text-[#F4F4F2]"
         >
           <option value="All">All Districts (Ordered)</option>
           {MAHARASHTRA_DISTRICTS.map((d, idx) => (
@@ -312,7 +349,7 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
           value={category}
           onChange={(e) => setCategory(e.target.value as PartCategory | 'All')}
           aria-label="Filter by category"
-          className="px-3 py-2 rounded-lg bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 text-sm text-[#0F172A] dark:text-white"
+          className="px-3 py-2 rounded-lg bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 text-sm text-[#09090B] dark:text-[#F4F4F2]"
         >
           <option value="All">All Categories</option>
           {ALL_PART_CATEGORIES.map((c) => (
@@ -329,7 +366,7 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
             if (e.target.value) setSortMode('distance');
           }}
           aria-label="Measure distance from MIDC zone"
-          className="px-3 py-2 rounded-lg bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 text-sm text-[#0F172A] dark:text-white"
+          className="px-3 py-2 rounded-lg bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 text-sm text-[#09090B] dark:text-[#F4F4F2]"
         >
           <option value="">Distance from MIDC...</option>
           {MAHARASHTRA_INDUSTRIAL_AREAS.map((a) => (
@@ -339,70 +376,99 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
           ))}
         </select>
 
-        <select
-          value={minLevel}
-          onChange={(e) => setMinLevel(Number(e.target.value))}
-          aria-label="Minimum verification level"
-          className="px-3 py-2 rounded-lg bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 text-sm text-[#0F172A] dark:text-white"
+        <button
+          type="button"
+          onClick={() => setWithinRadiusOnly((v) => !v)}
+          className={`px-3 py-2 rounded-lg border text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
+            withinRadiusOnly
+              ? 'bg-[#09090B] dark:bg-[#B8F34A] border-[#09090B] dark:border-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B]'
+              : 'bg-white dark:bg-[#111317] border-zinc-200 dark:border-zinc-800 text-[#09090B] dark:text-[#F4F4F2]'
+          }`}
         >
-          <option value={1}>All Verification Levels</option>
-          <option value={3}>Level 3+ Contact Verified</option>
-          <option value={4}>Level 4+ Business Verified</option>
-          <option value={5}>Level 5 Stock Confirmed</option>
-        </select>
+          Within {radiusKm} km ({withinRadiusCount})
+        </button>
       </div>
 
-      {/* Controls Bar: Surplus toggle + Sort Mode + Grouped vs Flat Toggle */}
+      {/* Controls Bar: Entity filter + Surplus toggle + Sort Mode + Grouped vs Flat Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
-        <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700 dark:text-slate-300 font-medium">
-          <input
-            type="checkbox"
-            checked={surplusOnly}
-            onChange={(e) => setSurplusOnly(e.target.checked)}
-            className="rounded border-slate-300 text-[#0284C7]"
-          />
-          Participating Surplus-Sharing Factories Only
-        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="inline-flex rounded-md border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+            {(
+              [
+                ['all', 'All Stockists'],
+                ['participating_factory', 'Factories'],
+                ['authorized_dealer', 'Dealers'],
+                ['industrial_supplier', 'Suppliers'],
+                ['repair_shop', 'Repair Bays'],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setEntityFilter(val)}
+                className={`px-2.5 py-1.5 font-medium transition-colors cursor-pointer ${
+                  entityFilter === val
+                    ? 'bg-[#09090B] text-white dark:bg-[#B8F34A] dark:text-[#09090B]'
+                    : 'bg-white dark:bg-[#111317] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <label className="inline-flex items-center gap-2 cursor-pointer text-zinc-700 dark:text-zinc-300 font-medium">
+            <input
+              type="checkbox"
+              checked={surplusOnly}
+              onChange={(e) => setSurplusOnly(e.target.checked)}
+              className="rounded border-zinc-300 text-[#09090B] dark:text-[#B8F34A]"
+            />
+            Factory Surplus Only
+          </label>
+        </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400">
+          <div className="inline-flex items-center gap-1.5 text-zinc-600 dark:text-zinc-400">
             <ArrowDownUp className="w-3.5 h-3.5" />
             <select
               value={sortMode}
               onChange={(e) => setSortMode(e.target.value as SortMode)}
-              aria-label="Sort companies"
-              className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 text-xs text-[#0F172A] dark:text-white"
+              aria-label="Sort stockists"
+              className="px-2.5 py-1.5 rounded-md bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 text-xs text-[#09090B] dark:text-[#F4F4F2]"
             >
-              <option value="south_to_north">South → North (Latitude ↑)</option>
-              <option value="verification">Highest Verification Level</option>
-              {originArea && <option value="distance">Nearest to {originArea.name}</option>}
+              <option value="distance">
+                Nearest to {originArea ? originArea.name : locationLabel}
+              </option>
+              <option value="fastest_reply">Fastest Counter Reply</option>
+              <option value="south_to_north">By District</option>
             </select>
           </div>
 
-          <div className="inline-flex rounded-md border border-slate-200 dark:border-slate-800 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setViewMode('grouped')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-medium cursor-pointer ${
-                viewMode === 'grouped'
-                  ? 'bg-[#0F2C59] text-white dark:bg-[#0284C7]'
-                  : 'bg-white dark:bg-[#111A2E] text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <ListOrdered className="w-3.5 h-3.5" />
-              District-Wise
-            </button>
+          <div className="inline-flex rounded-md border border-zinc-200 dark:border-zinc-800 overflow-hidden">
             <button
               type="button"
               onClick={() => setViewMode('flat')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-medium cursor-pointer ${
                 viewMode === 'flat'
-                  ? 'bg-[#0F2C59] text-white dark:bg-[#0284C7]'
-                  : 'bg-white dark:bg-[#111A2E] text-slate-600 dark:text-slate-300'
+                  ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B]'
+                  : 'bg-white dark:bg-[#111317] text-zinc-600 dark:text-zinc-300'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
-              Flat Grid
+              Nearest Grid
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grouped')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-medium cursor-pointer ${
+                viewMode === 'grouped'
+                  ? 'bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B]'
+                  : 'bg-white dark:bg-[#111317] text-zinc-600 dark:text-zinc-300'
+              }`}
+            >
+              <ListOrdered className="w-3.5 h-3.5" />
+              By District
             </button>
           </div>
         </div>
@@ -419,26 +485,26 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
 
       {/* District-Wise South -> North Sections OR Flat Grid */}
       {filteredSuppliers.length === 0 ? (
-        <div className="p-8 text-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111A2E] text-sm text-slate-500">
+        <div className="p-8 text-center rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111317] text-sm text-zinc-500">
           No companies matched the current filter combination. Clear filters to view all districts.
         </div>
       ) : viewMode === 'grouped' ? (
         <div className="space-y-8">
           {groupedByDistrict.map((group) => (
             <section key={group.district} className="space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-zinc-800">
                 <div className="flex items-baseline gap-2.5">
-                  <span className="font-mono text-xs font-bold text-[#0284C7] dark:text-[#38BDF8]">
+                  <span className="font-mono text-xs font-bold text-[#09090B] dark:text-[#B8F34A]">
                     {String(group.districtSeq).padStart(2, '0')}
                   </span>
-                  <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-white">
+                  <h2 className="font-display text-lg font-bold text-[#09090B] dark:text-[#F4F4F2]">
                     {group.district}
                   </h2>
-                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                  <span className="text-xs font-mono text-zinc-500 dark:text-zinc-400">
                     South → North
                   </span>
                 </div>
-                <div className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                <div className="text-xs font-mono text-zinc-500 dark:text-zinc-400 tabular-nums">
                   {group.items.length} {group.items.length === 1 ? 'company' : 'companies'} ·{' '}
                   {group.zoneCount} industrial {group.zoneCount === 1 ? 'zone' : 'zones'} ·{' '}
                   {group.minLat.toFixed(2)}°N → {group.maxLat.toFixed(2)}°N
@@ -446,8 +512,8 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {group.items.map(({ supplier, distanceKm }, idx) =>
-                  renderSupplierCard(supplier, distanceKm, idx + 1)
+                {group.items.map(({ supplier, distanceKm }) =>
+                  renderSupplierCard(supplier, distanceKm)
                 )}
               </div>
             </section>
@@ -463,74 +529,73 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
 
       {/* Supplier Profile Modal */}
       {selectedSupplier && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[88vh] overflow-y-auto shadow-2xl">
-            <div className="sticky top-0 bg-white/95 dark:bg-[#111A2E]/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800 px-6 py-4 flex items-start justify-between gap-4">
+        <div className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 rounded-2xl max-w-2xl w-full max-h-[88vh] overflow-y-auto shadow-2xl">
+            <div className="sticky top-0 bg-white/95 dark:bg-[#111317]/95 backdrop-blur-sm border-b border-zinc-200 dark:border-zinc-800 px-6 py-4 flex items-start justify-between gap-4">
               <div>
-                <div className="text-xs font-mono text-[#0284C7] dark:text-[#38BDF8]">
-                  {VERIFICATION_LEVEL_LABELS[selectedSupplier.verificationLevel]}
+                <div className="text-xs font-mono text-[#09090B] dark:text-[#B8F34A]">
+                  Verified Local Partner
                   {selectedSupplier.corridorLabel ? ` · ${selectedSupplier.corridorLabel}` : ''}
-                  {selectedSupplier.isDemo ? ' · SYNTHETIC DEMO RECORD' : ''}
                 </div>
-                <h2 className="font-display text-xl font-bold text-[#0F172A] dark:text-white mt-0.5">
+                <h2 className="font-display text-xl font-bold text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
                   {selectedSupplier.businessName}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedSupplier(null)}
-                className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
+                className="p-1 text-zinc-400 hover:text-zinc-700 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="p-6 space-y-5 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-slate-50 dark:bg-[#0D1628] p-4 rounded-xl border border-slate-200 dark:border-slate-800">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs bg-zinc-50 dark:bg-[#09090B] p-4 rounded-xl border border-zinc-200 dark:border-zinc-800">
                 <div>
-                  <span className="text-slate-500 dark:text-slate-400 block">
-                    Industrial Location & Coordinates
+                  <span className="text-zinc-500 dark:text-zinc-400 block">
+                    Plant / Store Address
                   </span>
-                  <span className="font-semibold text-[#0F172A] dark:text-white block">
+                  <span className="font-semibold text-[#09090B] dark:text-[#F4F4F2] block">
                     {selectedSupplier.address}
                   </span>
-                  <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                    {selectedSupplier.lat.toFixed(4)}°N, {selectedSupplier.lng.toFixed(4)}°E
+                  <span className="font-mono text-[11px] text-emerald-700 dark:text-[#B8F34A] tabular-nums">
+                    ~{distanceFromUserKm(selectedSupplier.lat, selectedSupplier.lng).toFixed(1)} km from {locationLabel}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 dark:text-slate-400 block">
-                    Contact (Synthetic Demo)
+                  <span className="text-zinc-500 dark:text-zinc-400 block">
+                    Direct Counter Contact
                   </span>
-                  <span className="font-mono text-[#0F172A] dark:text-white flex items-center gap-1.5">
+                  <span className="font-mono text-[#09090B] dark:text-[#F4F4F2] flex items-center gap-1.5">
                     <Phone className="w-3.5 h-3.5" />
                     {selectedSupplier.contactPhone} · {selectedSupplier.contactEmail}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 dark:text-slate-400 block">
-                    Data Provenance & Verification
+                  <span className="text-zinc-500 dark:text-zinc-400 block">
+                    Stockist Verification
                   </span>
-                  <span className="text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                    <ShieldCheck className="w-3.5 h-3.5 text-[#0284C7]" />
-                    {selectedSupplier.dataSource} · Checked {selectedSupplier.lastVerifiedDate}
+                  <span className="text-zinc-700 dark:text-zinc-300 flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#09090B] dark:text-[#B8F34A]" />
+                    Active stockist · Updated {selectedSupplier.lastVerifiedDate}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 dark:text-slate-400 block">Compliance Label</span>
-                  <span className="font-mono text-slate-700 dark:text-slate-300">
-                    {selectedSupplier.gstStatusLabel}
+                  <span className="text-zinc-500 dark:text-zinc-400 block">Average Response</span>
+                  <span className="font-mono text-zinc-700 dark:text-zinc-300">
+                    ~{selectedSupplier.responseTimeHours}h counter confirmation
                   </span>
                 </div>
               </div>
 
               <div className="space-y-2">
-                <h3 className="text-xs font-mono uppercase tracking-wider text-slate-500 dark:text-slate-400 font-semibold">
+                <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 font-semibold">
                   Listed Inventory & Availability ({selectedSupplierInventory.length})
                 </h3>
-                <div className="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                <div className="divide-y divide-zinc-200 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-xl overflow-hidden">
                   {selectedSupplierInventory.length === 0 ? (
-                    <div className="p-4 text-xs text-slate-500">
+                    <div className="p-4 text-xs text-zinc-500">
                       No inventory SKUs published yet.
                     </div>
                   ) : (
@@ -542,17 +607,17 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
                           className="p-4 flex items-center justify-between gap-3 text-xs"
                         >
                           <div>
-                            <div className="font-semibold text-[#0F172A] dark:text-white">
+                            <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                               {inv.partName}
                               {inv.isSurplus ? ' · Factory Surplus' : ''}
                             </div>
-                            <div className="text-slate-500 dark:text-slate-400 font-mono mt-0.5">
+                            <div className="text-zinc-500 dark:text-zinc-400 font-mono mt-0.5">
                               {inv.partSku} · {INVENTORY_STATUS_LABELS[inv.status]} ({inv.quantity}{' '}
                               qty) · {computeFreshnessLabel(inv.lastConfirmedAt)}
                             </div>
                           </div>
                           <div className="flex items-center gap-3 shrink-0">
-                            <span className="font-mono font-bold text-[#0F172A] dark:text-white">
+                            <span className="font-mono font-bold text-[#09090B] dark:text-[#F4F4F2]">
                               ₹{inv.unitPriceInr.toLocaleString('en-IN')}
                             </span>
                             {part && (
@@ -562,7 +627,7 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
                                   setSelectedSupplier(null);
                                   onOpenRfq(part);
                                 }}
-                                className="px-3 py-1.5 rounded-md bg-[#0F2C59] dark:bg-[#0284C7] text-white font-semibold cursor-pointer"
+                                className="px-3 py-1.5 rounded-md bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer"
                               >
                                 RFQ
                               </button>

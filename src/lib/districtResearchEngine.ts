@@ -1,14 +1,21 @@
-import { MAHARASHTRA_36_DISTRICTS } from '../data/maharashtraDistrictsMaster';
+import {
+  MAHARASHTRA_36_DISTRICTS,
+  normalizeMaharashtraDistrictName,
+} from '../data/maharashtraDistrictsMaster';
 import type {
   DistrictCompletionReport,
   DistrictImportJob,
+  DistrictQualityMetrics,
   DistrictResearchProgress,
+  DistrictUdyamAggregateRecord,
   DuplicateReviewItem,
   EnterpriseSize,
   IndustrialCompanyRecord,
   IndustrialVerificationLevel,
   MaharashtraDatabaseOverview,
+  MaharashtraQualitySummary,
   ManufacturingOrTrading,
+  MidcIndustrialAreaRecord,
 } from '../types/maharashtraDb';
 import { INDUSTRIAL_VERIFICATION_LABELS } from '../types/maharashtraDb';
 
@@ -316,10 +323,10 @@ export function parseDistrictCsvRows(csvText: string): {
       ? rawSize
       : 'Unknown') as EnterpriseSize;
 
-    // Never allow CSV bulk import to auto-claim Level 5 or 6 (requires live INDIQ onboarding/stock confirmation)
+    // Never allow CSV bulk import to auto-claim Level 4-6 (requires direct verification / live INDIQ onboarding)
     const rawLevel = levelIdx >= 0 ? Number(cols[levelIdx]) : 1;
     const clampedLevel = (
-      Number.isInteger(rawLevel) && rawLevel >= 1 && rawLevel <= 4 ? rawLevel : 1
+      Number.isInteger(rawLevel) && rawLevel >= 1 && rawLevel <= 3 ? rawLevel : 1
     ) as IndustrialVerificationLevel;
 
     rows.push({
@@ -328,7 +335,7 @@ export function parseDistrictCsvRows(csvText: string): {
       industrial_area: areaIdx >= 0 && cols[areaIdx] ? cols[areaIdx] : null,
       MIDC_name: midcIdx >= 0 && cols[midcIdx] ? cols[midcIdx] : null,
       full_address,
-      pincode: pinIdx >= 0 && /^\d{6}$/.test(cols[pinIdx] ?? '') ? cols[pinIdx] : null,
+      pincode: pinIdx >= 0 && /^4[0-4]\d{4}$/.test(cols[pinIdx] ?? '') ? cols[pinIdx] : null,
       website: webIdx >= 0 && /^https?:\/\//i.test(cols[webIdx] ?? '') ? cols[webIdx] : null,
       enterprise_size,
       business_category: (catIdx >= 0 && cols[catIdx]) || 'General Industrial Engineering',
@@ -360,8 +367,11 @@ export function runIdempotentDistrictImport(params: {
   job: DistrictImportJob;
   rejectedReasons: string[];
 } {
-  const districtMeta = MAHARASHTRA_36_DISTRICTS.find((d) => d.district_id === params.districtId);
-  const districtName = districtMeta?.district_name ?? params.districtId;
+  const canonicalDistrict =
+    MAHARASHTRA_36_DISTRICTS.find((d) => d.district_id === params.districtId) ??
+    normalizeMaharashtraDistrictName(params.districtId);
+  const resolvedDistrictId = canonicalDistrict?.district_id ?? params.districtId;
+  const districtName = canonicalDistrict?.district_name ?? params.districtId;
   const today = new Date().toISOString().slice(0, 10);
 
   const companiesCopy = [...params.existingCompanies];
@@ -427,7 +437,7 @@ export function runIdempotentDistrictImport(params: {
               },
             ];
         const nextLevel = Math.min(
-          4,
+          3,
           Math.max(cur.verification_level, nextEvidence.length >= 2 ? 2 : 1)
         ) as IndustrialVerificationLevel;
 
@@ -488,7 +498,7 @@ export function runIdempotentDistrictImport(params: {
         source_note: 'Registration identifiers pending official verification.',
       },
       state: 'Maharashtra',
-      district_id: params.districtId,
+      district_id: resolvedDistrictId,
       district: districtName,
       city: cand.city,
       industrial_area: cand.industrial_area,
@@ -513,12 +523,12 @@ export function runIdempotentDistrictImport(params: {
       operating_status: 'Unknown',
       public_business_email: null,
       public_business_phone: null,
-      official_contact_page: cand.website,
+      official_contact_page: null,
       public_business_address: cand.full_address,
       contact_person: null,
-      contact_source: cand.source_name,
+      contact_source: null,
       contact_verification_status: cand.website
-        ? 'official_website_verified'
+        ? 'website_only_unverified_contact'
         : 'directory_listed_unverified',
       manufactured_products: [],
       spare_parts_categories: [],
@@ -626,7 +636,7 @@ export function computeMaharashtraOverview(
     companies
       .map((c) => c.last_verified_at)
       .sort()
-      .reverse()[0] ?? '2026-12-12';
+      .reverse()[0] ?? '2026-03-29';
 
   return {
     total_districts: MAHARASHTRA_36_DISTRICTS.length,
@@ -643,7 +653,7 @@ export function computeMaharashtraOverview(
     total_manufacturers: companies.filter(isManufacturer).length,
     total_dealers_and_distributors: companies.filter(isDealerOrDist).length,
     total_with_public_contact: companies.filter(
-      (c) => Boolean(c.public_business_email || c.public_business_phone || c.official_contact_page)
+      (c) => Boolean(c.public_business_email || c.public_business_phone)
     ).length,
     total_with_verified_coordinates: companies.filter(
       (c) => c.latitude !== null && c.longitude !== null
@@ -711,7 +721,7 @@ export function generateDistrictCompletionReport(
       out_of_district_rejected: progress.out_of_district_rejected,
       with_official_website: districtCompanies.filter((c) => Boolean(c.website)).length,
       with_public_contact_channel: districtCompanies.filter(
-        (c) => Boolean(c.public_business_email || c.public_business_phone || c.official_contact_page)
+        (c) => Boolean(c.public_business_email || c.public_business_phone)
       ).length,
       with_verified_coordinates: districtCompanies.filter(
         (c) => c.latitude !== null && c.longitude !== null
@@ -753,6 +763,175 @@ export function generateDistrictCompletionReport(
       next_queued_district_id: nextMaster?.district_id ?? null,
       next_queued_district_name: nextMaster?.district_name ?? null,
     },
+  };
+}
+
+const MH_PIN_REGEX = /^4[0-4]\d{4}$/;
+
+/**
+ * Computes the 36-District Data Quality & Verification Confidence report.
+ * Explicitly separates Research Progress (batch pass completed) from Verification Confidence
+ * (actual direct contacts, verified coordinates, Level 4+ active confirmation, MIDC GIS IDs, and Udyam imports).
+ */
+export function computeMaharashtraQualitySummary(
+  companies: IndustrialCompanyRecord[],
+  progressList: DistrictResearchProgress[],
+  duplicates: DuplicateReviewItem[],
+  midcAreas: MidcIndustrialAreaRecord[],
+  udyamAggregates: DistrictUdyamAggregateRecord[]
+): MaharashtraQualitySummary {
+  const progressMap = new Map(progressList.map((p) => [p.district_id, p]));
+  const udyamMap = new Map(udyamAggregates.map((u) => [u.district_id, u]));
+
+  const districts: DistrictQualityMetrics[] = MAHARASHTRA_36_DISTRICTS.map((master) => {
+    const progress = progressMap.get(master.district_id);
+    const udyam = udyamMap.get(master.district_id);
+    const dCompanies = companies.filter((c) => c.district_id === master.district_id);
+    const dDuplicates = duplicates.filter(
+      (d) => d.district_id === master.district_id && d.status === 'pending_review'
+    );
+    const dMidc = midcAreas.filter((m) => m.district_id === master.district_id);
+
+    const officialWebsiteCount = dCompanies.filter((c) => Boolean(c.website)).length;
+    const directContactCount = dCompanies.filter((c) =>
+      Boolean(c.public_business_email || c.public_business_phone)
+    ).length;
+    const websiteOnlyContactCount = dCompanies.filter(
+      (c) => c.contact_verification_status === 'website_only_unverified_contact'
+    ).length;
+    const validPincodeCount = dCompanies.filter((c) =>
+      Boolean(c.pincode && MH_PIN_REGEX.test(c.pincode))
+    ).length;
+    const addressCompleteCount = dCompanies.filter(
+      (c) =>
+        Boolean(c.full_address && c.full_address.trim().length >= 10) &&
+        Boolean(c.pincode && MH_PIN_REGEX.test(c.pincode))
+    ).length;
+    const geocodedCount = dCompanies.filter(
+      (c) => c.latitude !== null && c.longitude !== null
+    ).length;
+    const activeCount = dCompanies.filter((c) => c.operating_status === 'Active').length;
+    const unknownOperatingCount = dCompanies.filter((c) => c.operating_status === 'Unknown').length;
+
+    const verificationLevels: Record<IndustrialVerificationLevel, number> = {
+      1: dCompanies.filter((c) => c.verification_level === 1).length,
+      2: dCompanies.filter((c) => c.verification_level === 2).length,
+      3: dCompanies.filter((c) => c.verification_level === 3).length,
+      4: dCompanies.filter((c) => c.verification_level === 4).length,
+      5: dCompanies.filter((c) => c.verification_level === 5).length,
+      6: dCompanies.filter((c) => c.verification_level === 6).length,
+    };
+
+    const l4PlusCount = verificationLevels[4] + verificationLevels[5] + verificationLevels[6];
+
+    let verificationConfidenceTier: DistrictQualityMetrics['verification_confidence_tier'] = 'unverified';
+    if (dCompanies.length > 0) {
+      if (l4PlusCount >= Math.ceil(dCompanies.length * 0.5) && geocodedCount >= Math.ceil(dCompanies.length * 0.5)) {
+        verificationConfidenceTier = 'high';
+      } else if (
+        l4PlusCount > 0 ||
+        (directContactCount >= Math.ceil(dCompanies.length * 0.5) &&
+          validPincodeCount >= Math.ceil(dCompanies.length * 0.8))
+      ) {
+        verificationConfidenceTier = 'moderate';
+      } else {
+        verificationConfidenceTier = 'preliminary';
+      }
+    }
+
+    const dates = dCompanies
+      .map((c) => c.last_verified_at)
+      .filter(Boolean)
+      .sort();
+
+    const midcOfficialIds = dMidc.filter((m) => m.midc_area_id !== null).length;
+    const midcCoords = dMidc.filter((m) => m.coordinates !== null).length;
+
+    const gaps: string[] = [];
+    if (dCompanies.length === 0) gaps.push('No company records imported.');
+    if (geocodedCount === 0 && dCompanies.length > 0) {
+      gaps.push(`0/${dCompanies.length} companies geocoded (pending verified coordinate pass).`);
+    }
+    if (directContactCount < dCompanies.length) {
+      gaps.push(
+        `${dCompanies.length - directContactCount}/${dCompanies.length} companies lack direct public email/phone.`
+      );
+    }
+    if (validPincodeCount < dCompanies.length) {
+      gaps.push(
+        `${dCompanies.length - validPincodeCount} company record(s) missing valid Maharashtra 6-digit PIN.`
+      );
+    }
+    if (l4PlusCount === 0 && dCompanies.length > 0) {
+      gaps.push('0 Level 4+ directly verified active businesses (operating_status remains Unknown).');
+    }
+    if (midcOfficialIds === 0 && dMidc.length > 0) {
+      gaps.push('MIDC official GIS area IDs & polygon coordinates pending gis.midcindia.org export.');
+    }
+    if (!udyam || udyam.data_status !== 'official_ogd_imported') {
+      gaps.push('Official data.gov.in Udyam MSME district CSV aggregate pending import.');
+    }
+
+    return {
+      district_id: master.district_id,
+      lgd_district_code: master.lgd_district_code,
+      district_name: master.district_name,
+      marathi_name: master.marathi_name,
+      division: master.division,
+      aliases: master.aliases,
+      administrative_reconciled: Boolean(
+        master.lgd_district_code > 0 && master.lgd_state_code === 27 && master.marathi_name
+      ),
+      research_status: progress?.status ?? 'pending',
+      verification_confidence_tier: verificationConfidenceTier,
+      industrial_areas_registered: dMidc.length,
+      midc_official_id_verified_count: midcOfficialIds,
+      industrial_areas_with_verified_coords: midcCoords,
+      company_records_count: dCompanies.length,
+      official_website_evidence_count: officialWebsiteCount,
+      direct_contact_evidence_count: directContactCount,
+      website_only_contact_count: websiteOnlyContactCount,
+      address_complete_count: addressCompleteCount,
+      valid_pincode_count: validPincodeCount,
+      geocoded_company_count: geocodedCount,
+      duplicate_queue_count: dDuplicates.length,
+      rejected_out_of_district_count: progress?.out_of_district_rejected ?? 0,
+      operating_status_active_count: activeCount,
+      operating_status_unknown_count: unknownOperatingCount,
+      verification_levels: verificationLevels,
+      oldest_observed_at: dates[0] ?? null,
+      newest_observed_at: dates[dates.length - 1] ?? null,
+      udyam_aggregate_status: udyam?.data_status ?? 'pending_official_ogd_import',
+      research_gaps: gaps,
+    };
+  });
+
+  return {
+    generated_at: new Date().toISOString(),
+    districts_total: districts.length,
+    districts_reconciled: districts.filter((d) => d.administrative_reconciled).length,
+    districts_research_completed: districts.filter((d) => d.research_status === 'completed').length,
+    districts_with_unresolved_verification: districts.filter(
+      (d) => d.verification_confidence_tier !== 'high'
+    ).length,
+    total_midc_registry_entries: midcAreas.length,
+    total_companies: companies.length,
+    total_with_official_website: companies.filter((c) => Boolean(c.website)).length,
+    total_with_direct_contact: companies.filter((c) =>
+      Boolean(c.public_business_email || c.public_business_phone)
+    ).length,
+    total_website_only_unverified_contact: companies.filter(
+      (c) => c.contact_verification_status === 'website_only_unverified_contact'
+    ).length,
+    total_address_complete: districts.reduce((sum, d) => sum + d.address_complete_count, 0),
+    total_geocoded_companies: companies.filter((c) => c.latitude !== null && c.longitude !== null)
+      .length,
+    total_duplicate_queue: duplicates.filter((d) => d.status === 'pending_review').length,
+    total_operating_status_unknown: companies.filter((c) => c.operating_status === 'Unknown').length,
+    udyam_official_imported_districts: udyamAggregates.filter(
+      (u) => u.data_status === 'official_ogd_imported'
+    ).length,
+    districts,
   };
 }
 

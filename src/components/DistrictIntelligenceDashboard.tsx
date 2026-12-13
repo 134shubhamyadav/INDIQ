@@ -31,18 +31,23 @@ import {
   syncDuplicateDecisionToFirestore,
   syncIndustrialCompanyToFirestore,
 } from '../lib/firestoreService';
+import type { CompanyCorrectionAuditSummary } from '../data/companyCorrectionAuditTrail';
 import type {
   DistrictCompletionReport,
   DistrictImportJob,
   DistrictResearchProgress,
   DistrictResearchStatus,
+  DistrictUdyamAggregateRecord,
   DuplicateReviewItem,
   IndustrialCompanyRecord,
   IndustrialVerificationLevel,
   MaharashtraDatabaseOverview,
   MaharashtraDistrictMaster,
+  MaharashtraQualitySummary,
+  MidcIndustrialAreaRecord,
 } from '../types/maharashtraDb';
 import { INDUSTRIAL_VERIFICATION_LABELS } from '../types/maharashtraDb';
+import { MaharashtraQualityDashboardPanel } from './MaharashtraQualityDashboardPanel';
 
 interface DistrictWithProgress extends MaharashtraDistrictMaster {
   progress: DistrictResearchProgress | null;
@@ -83,7 +88,7 @@ const STATUS_BADGE: Record<DistrictResearchStatus, { label: string; cls: string 
   },
   pending: {
     label: 'Pending',
-    cls: 'text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700',
+    cls: 'text-zinc-600 dark:text-zinc-400 bg-zinc-100 dark:bg-zinc-800/60 border-zinc-200 dark:border-zinc-700',
   },
 };
 
@@ -111,6 +116,13 @@ export function DistrictIntelligenceDashboard({
       setSelectedDistrictId(initialDistrictId);
     }
   }, [initialDistrictId]);
+
+  const [workspaceTab, setWorkspaceTab] = useState<'explorer' | 'quality' | 'midc' | 'udyam'>('explorer');
+  const [qualitySummary, setQualitySummary] = useState<MaharashtraQualitySummary | null>(null);
+  const [correctionAudit, setCorrectionAudit] = useState<CompanyCorrectionAuditSummary | null>(null);
+  const [midcAreas, setMidcAreas] = useState<MidcIndustrialAreaRecord[]>([]);
+  const [udyamAggregates, setUdyamAggregates] = useState<DistrictUdyamAggregateRecord[]>([]);
+  const [loadingQuality, setLoadingQuality] = useState(false);
 
   const [phaseFilter, setPhaseFilter] = useState<'all' | '1' | '2' | '3'>('all');
   const [districtSearch, setDistrictSearch] = useState('');
@@ -174,15 +186,67 @@ export function DistrictIntelligenceDashboard({
     [notify]
   );
 
+  const loadQualityAndRegistries = useCallback(async () => {
+    setLoadingQuality(true);
+    try {
+      const [qRes, mRes, uRes] = await Promise.all([
+        fetch('/api/maharashtra-db/quality'),
+        fetch('/api/maharashtra-db/midc-registry'),
+        fetch('/api/maharashtra-db/udyam-aggregates'),
+      ]);
+      if (qRes.ok) {
+        const qData = (await qRes.json()) as {
+          quality: MaharashtraQualitySummary;
+          correctionAudit: CompanyCorrectionAuditSummary;
+        };
+        setQualitySummary(qData.quality);
+        setCorrectionAudit(qData.correctionAudit);
+      }
+      if (mRes.ok) {
+        const mData = (await mRes.json()) as { areas: MidcIndustrialAreaRecord[] };
+        setMidcAreas(mData.areas);
+      }
+      if (uRes.ok) {
+        const uData = (await uRes.json()) as { aggregates: DistrictUdyamAggregateRecord[] };
+        setUdyamAggregates(uData.aggregates);
+      }
+    } catch {
+      // Non-blocking secondary load
+    } finally {
+      setLoadingQuality(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadOverview();
-  }, [loadOverview]);
+    void loadQualityAndRegistries();
+  }, [loadOverview, loadQualityAndRegistries]);
 
   useEffect(() => {
     if (selectedDistrictId) {
       void loadDistrictDetail(selectedDistrictId);
     }
   }, [selectedDistrictId, loadDistrictDetail]);
+
+  const handleImportUdyamCsv = useCallback(
+    async (csvText: string, reportingPeriod: string) => {
+      if (!canMutate) return;
+      const headers = await getAuthHeaders();
+      const res = await fetch('/api/maharashtra-db/udyam-aggregates/import-csv', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ csvText, reportingPeriod }),
+      });
+      const body = (await res.json()) as { error?: string; importedDistricts?: number };
+      if (!res.ok) {
+        notify(body.error || 'Udyam CSV import failed.', 'error');
+        return;
+      }
+      notify(`Imported official Udyam aggregates for ${body.importedDistricts ?? 0} districts.`, 'success');
+      await loadQualityAndRegistries();
+    },
+    [canMutate, getAuthHeaders, loadQualityAndRegistries, notify]
+  );
 
   const filteredDistricts = useMemo(() => {
     if (!overviewData) return [];
@@ -448,8 +512,8 @@ export function DistrictIntelligenceDashboard({
 
   if (loading || !overviewData) {
     return (
-      <div className="p-10 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 flex items-center justify-center gap-3 text-sm text-slate-500">
-        <Loader2 className="w-5 h-5 animate-spin text-[#0284C7]" />
+      <div className="p-10 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex items-center justify-center gap-3 text-sm text-zinc-500">
+        <Loader2 className="w-5 h-5 animate-spin text-[#09090B] dark:text-[#B8F34A]" />
         Loading Maharashtra 36-District Industrial Intelligence Database...
       </div>
     );
@@ -462,13 +526,13 @@ export function DistrictIntelligenceDashboard({
       {/* Header & Resumable Checkpoint Banner */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="text-[11px] font-mono uppercase tracking-wider text-[#0284C7] font-semibold">
+          <div className="text-[11px] font-mono uppercase tracking-wider text-[#09090B] dark:text-[#B8F34A] font-semibold">
             INDIQ · Real Verified Data Layer (Isolated from DEMO Listings)
           </div>
-          <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white mt-0.5">
+          <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
             Maharashtra 36-District Industrial Intelligence Database
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-3xl">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 max-w-3xl">
             One-district-at-a-time verified industrial registry adhering to strict zero-fabrication rules:
             verified addresses, public provenance URLs, null unverified coordinates/contacts, and unconfirmed stock until supplier onboarding.
           </p>
@@ -478,7 +542,7 @@ export function DistrictIntelligenceDashboard({
           <a
             href="/api/maharashtra-db/districts/all/export?format=csv"
             download
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111A2E] text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#111317] text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
             Export All CSV
@@ -486,7 +550,7 @@ export function DistrictIntelligenceDashboard({
           <a
             href="/api/maharashtra-db/districts/all/export?format=json"
             download
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white text-xs font-semibold hover:opacity-95"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold hover:opacity-95"
           >
             <Download className="w-3.5 h-3.5" />
             Export All JSON
@@ -495,14 +559,14 @@ export function DistrictIntelligenceDashboard({
       </div>
 
       {/* Resumable Checkpoint Status Strip */}
-      <div className="p-4 rounded-xl bg-slate-900 dark:bg-[#0D1628] text-white border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <div className="p-4 rounded-xl bg-zinc-900 dark:bg-[#09090B] text-white border border-zinc-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
           <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
           <div className="text-xs space-y-0.5">
             <div className="font-semibold text-sm">
               Resumable Checkpoint Active · Completed: #{ov.districts_researched} {ov.active_checkpoint.last_completed_district} ({ov.districts_researched}/{ov.total_districts} Districts)
             </div>
-            <div className="text-slate-300 font-mono text-[11px]">
+            <div className="text-zinc-300 font-mono text-[11px]">
               {ov.active_checkpoint.next_district_name
                 ? `Next Queued District: #${ov.districts_researched + 1} ${ov.active_checkpoint.next_district_name}`
                 : 'All 36 Maharashtra Districts Completed · Ready for Geocoding & Phase 2 Enrichment'}{' '}
@@ -524,54 +588,104 @@ export function DistrictIntelligenceDashboard({
           { label: 'Companies Discovered', value: ov.total_companies_discovered, sub: `${ov.districts_imported} ${ov.districts_imported === 1 ? 'district' : 'districts'} imported` },
           { label: 'Website / Record Verified (L3+)', value: ov.total_website_or_record_verified, sub: `${ov.total_corroborated_or_higher} corroborated (L2+)` },
           { label: 'Business / Supplier Verified', value: `${ov.total_business_verified} / ${ov.total_supplier_verified}`, sub: `L6 Live Stock: ${ov.total_inventory_verified}` },
-          { label: 'Manufacturers vs Dealers', value: `${ov.total_manufacturers} / ${ov.total_dealers_and_distributors}`, sub: `Public Contact URL: ${ov.total_with_public_contact}` },
+          { label: 'Manufacturers vs Dealers', value: `${ov.total_manufacturers} / ${ov.total_dealers_and_distributors}`, sub: `Direct Email/Phone: ${ov.total_with_public_contact}` },
           { label: 'Verified Coordinates', value: ov.total_with_verified_coordinates, sub: 'Null until geocoded' },
           { label: 'Duplicate Candidates', value: ov.total_duplicate_candidates, sub: 'Queued — never auto-merged' },
-          { label: 'Records Needing Review', value: ov.total_requiring_review, sub: 'Partial plot / conflict notes' },
+          { label: 'Records Needing Review', value: ov.total_requiring_review, sub: 'Missing PIN / conflict notes' },
           { label: 'Districts In Progress', value: ov.districts_in_progress, sub: `Paused/Active queue` },
-          { label: 'Last Research Date', value: ov.last_research_date, sub: `${ov.active_checkpoint.last_completed_district} Verified Pass` },
+          { label: 'Latest Batch Observed', value: ov.last_research_date, sub: `LGD State 27 · 36 Reconciled` },
         ].map((kpi) => (
           <div
             key={kpi.label}
-            className="p-4 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800"
+            className="p-4 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800"
           >
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            <div className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
               {kpi.label}
             </div>
-            <div className="font-mono text-xl font-bold text-[#0F172A] dark:text-white mt-1">
+            <div className="font-mono text-xl font-bold text-[#09090B] dark:text-[#F4F4F2] mt-1 tabular-nums">
               {kpi.value}
             </div>
-            <div className="text-[10px] text-slate-500 mt-0.5 truncate">{kpi.sub}</div>
+            <div className="text-[10px] text-zinc-500 mt-0.5 truncate">{kpi.sub}</div>
           </div>
         ))}
       </div>
 
+      {/* Top-Level Workspace Switcher: Explorer | 36-District Quality Audit | MIDC Registry | Udyam Aggregates */}
+      <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-xl bg-zinc-100 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 text-xs font-semibold">
+        {[
+          { id: 'explorer' as const, label: '36-District Explorer & Companies' },
+          {
+            id: 'quality' as const,
+            label: `36-District Quality Audit (${qualitySummary?.districts_reconciled ?? 36}/36 LGD)`,
+          },
+          {
+            id: 'midc' as const,
+            label: `MIDC Industrial-Area Registry (${midcAreas.length})`,
+          },
+          {
+            id: 'udyam' as const,
+            label: `Udyam MSME Aggregates (${udyamAggregates.filter((u) => u.data_status === 'official_ogd_imported').length}/36)`,
+          },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setWorkspaceTab(tab.id)}
+            className={`px-3.5 py-2 rounded-lg cursor-pointer transition-colors ${
+              workspaceTab === tab.id
+                ? 'bg-[#09090B] text-[#F4F4F2] dark:bg-[#B8F34A] dark:text-[#09090B]'
+                : 'text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {workspaceTab !== 'explorer' && (
+        <MaharashtraQualityDashboardPanel
+          mode={workspaceTab}
+          qualitySummary={qualitySummary}
+          correctionAudit={correctionAudit}
+          midcAreas={midcAreas}
+          udyamAggregates={udyamAggregates}
+          canMutate={canMutate}
+          loading={loadingQuality}
+          onImportUdyamCsv={handleImportUdyamCsv}
+          onSelectDistrict={(districtId) => {
+            setSelectedDistrictId(districtId);
+            setWorkspaceTab('explorer');
+          }}
+        />
+      )}
+
       {/* Two-Column Master-Detail Layout: 36-District Tracker + Selected District Deep Dive */}
+      {workspaceTab === 'explorer' && (
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left: Official 36-District Master Progress Table */}
-        <div className="xl:col-span-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="p-4 border-b border-slate-200 dark:border-slate-800 space-y-3">
+        <div className="xl:col-span-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+          <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">
+              <h2 className="font-display font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                 Official 36 Maharashtra Districts (Execution Order)
               </h2>
-              <span className="font-mono text-[11px] text-slate-500">
+              <span className="font-mono text-[11px] text-zinc-500">
                 {filteredDistricts.length} / 36
               </span>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2">
               <div className="relative flex-1">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={districtSearch}
                   onChange={(e) => setDistrictSearch(e.target.value)}
                   placeholder="Filter district, division, or MIDC..."
-                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 text-xs"
+                  className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-xs"
                 />
               </div>
-              <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#0B1220] p-1 rounded-lg text-[11px] font-semibold">
+              <div className="flex items-center gap-1 bg-zinc-100 dark:bg-[#0B1220] p-1 rounded-lg text-[11px] font-semibold">
                 {(['all', '1', '2', '3'] as const).map((p) => (
                   <button
                     key={p}
@@ -579,8 +693,8 @@ export function DistrictIntelligenceDashboard({
                     onClick={() => setPhaseFilter(p)}
                     className={`px-2 py-1 rounded-md cursor-pointer ${
                       phaseFilter === p
-                        ? 'bg-white dark:bg-[#111A2E] text-[#0284C7]'
-                        : 'text-slate-500'
+                        ? 'bg-white dark:bg-[#111317] text-[#09090B] dark:text-[#B8F34A]'
+                        : 'text-zinc-500'
                     }`}
                   >
                     {p === 'all' ? 'All' : `P${p}`}
@@ -590,7 +704,7 @@ export function DistrictIntelligenceDashboard({
             </div>
           </div>
 
-          <div className="max-h-[680px] overflow-y-auto divide-y divide-slate-200 dark:divide-slate-800">
+          <div className="max-h-[680px] overflow-y-auto divide-y divide-zinc-200 dark:divide-zinc-800">
             {filteredDistricts.map((dist) => {
               const status = dist.progress?.status ?? 'pending';
               const badge = STATUS_BADGE[status];
@@ -608,32 +722,32 @@ export function DistrictIntelligenceDashboard({
                   }}
                   className={`p-3.5 cursor-pointer transition-colors ${
                     isSelected
-                      ? 'bg-sky-50/80 dark:bg-sky-950/30 border-l-4 border-l-[#0284C7]'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                      ? 'bg-sky-50/80 dark:bg-sky-950/30 border-l-4 border-l-[#B8F34A]'
+                      : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono text-[11px] font-bold text-slate-400 w-6 shrink-0">
+                      <span className="font-mono text-[11px] font-bold text-zinc-400 w-6 shrink-0">
                         #{String(dist.sequence_order).padStart(2, '0')}
                       </span>
                       <div className="min-w-0">
-                        <div className="font-semibold text-xs text-[#0F172A] dark:text-white truncate">
+                        <div className="font-semibold text-xs text-[#09090B] dark:text-[#F4F4F2] truncate">
                           {dist.district_name}
                           {dist.former_or_alt_name ? (
-                            <span className="font-normal text-slate-400 ml-1">
+                            <span className="font-normal text-zinc-400 ml-1">
                               ({dist.former_or_alt_name})
                             </span>
                           ) : null}
                         </div>
-                        <div className="text-[10px] text-slate-500 truncate">
-                          Phase {dist.phase} · {dist.division} Div. · {dist.major_midc_zones.length} MIDC zones
+                        <div className="text-[10px] text-zinc-500 truncate">
+                          LGD {dist.lgd_district_code} · {dist.marathi_name} · {dist.division} Div. · {dist.major_midc_zones.length} MIDC zones
                         </div>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="font-mono text-xs font-bold text-[#0F172A] dark:text-white">
+                      <span className="font-mono text-xs font-bold text-[#09090B] dark:text-[#F4F4F2]">
                         {importedCount}
                       </span>
                       <span
@@ -641,7 +755,7 @@ export function DistrictIntelligenceDashboard({
                       >
                         {badge.label}
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                      <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
                     </div>
                   </div>
                 </div>
@@ -653,18 +767,18 @@ export function DistrictIntelligenceDashboard({
         {/* Right: Per-District Detailed Progress, Companies, Report, Duplicates & Import */}
         <div className="xl:col-span-7 space-y-4">
           {loadingDetail || !detailData ? (
-            <div className="p-8 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 flex items-center justify-center gap-2 text-xs text-slate-500">
+            <div className="p-8 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex items-center justify-center gap-2 text-xs text-zinc-500">
               <Loader2 className="w-4 h-4 animate-spin" />
               Loading district dossier...
             </div>
           ) : (
             <>
               {/* District Header Card */}
-              <div className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-4">
+              <div className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#0284C7]">
+                      <span className="font-mono text-xs font-bold text-[#09090B] dark:text-[#B8F34A]">
                         District #{String(detailData.district.sequence_order).padStart(2, '0')} · Phase {detailData.district.phase}
                       </span>
                       {detailData.progress && (
@@ -675,14 +789,14 @@ export function DistrictIntelligenceDashboard({
                         </span>
                       )}
                     </div>
-                    <h2 className="font-display text-xl font-bold text-[#0F172A] dark:text-white mt-1">
+                    <h2 className="font-display text-xl font-bold text-[#09090B] dark:text-[#F4F4F2] mt-1">
                       {detailData.district.district_name} District
                       {detailData.district.former_or_alt_name
                         ? ` (${detailData.district.former_or_alt_name})`
                         : ''}
                     </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      HQ: {detailData.district.headquarters} · {detailData.district.division} Division · {detailData.companies.length} real verified companies imported
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      LGD {detailData.district.lgd_district_code} · {detailData.district.marathi_name} · HQ: {detailData.district.headquarters} · {detailData.district.division} Division · {detailData.companies.length} imported company records
                     </p>
                   </div>
 
@@ -691,7 +805,7 @@ export function DistrictIntelligenceDashboard({
                     <a
                       href={`/api/maharashtra-db/districts/${detailData.district.district_id}/export?format=csv`}
                       download
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800"
                     >
                       <Download className="w-3 h-3" />
                       CSV
@@ -699,7 +813,7 @@ export function DistrictIntelligenceDashboard({
                     <a
                       href={`/api/maharashtra-db/districts/${detailData.district.district_id}/export?format=json`}
                       download
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800"
                     >
                       <Download className="w-3 h-3" />
                       JSON
@@ -718,7 +832,7 @@ export function DistrictIntelligenceDashboard({
                                 'in_progress'
                               )
                             }
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-semibold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-[11px] font-semibold cursor-pointer"
                           >
                             <Play className="w-3 h-3" />
                             {detailData.progress.status === 'paused' ? 'Resume' : 'Start Research'}
@@ -761,14 +875,14 @@ export function DistrictIntelligenceDashboard({
 
                 {/* Mapped MIDC Areas */}
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  <div className="text-[11px] font-semibold text-zinc-600 dark:text-zinc-300">
                     Mapped MIDC Zones & Industrial Clusters ({detailData.district.major_midc_zones.length})
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {detailData.district.major_midc_zones.map((zone) => (
                       <span
                         key={zone}
-                        className="text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                        className="text-[11px] px-2 py-0.5 rounded bg-zinc-100 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300"
                       >
                         {zone}
                       </span>
@@ -777,7 +891,7 @@ export function DistrictIntelligenceDashboard({
                 </div>
 
                 {/* Sub-Tab Bar */}
-                <div className="flex flex-wrap gap-1 pt-2 border-t border-slate-200 dark:border-slate-800 text-xs font-semibold">
+                <div className="flex flex-wrap gap-1 pt-2 border-t border-zinc-200 dark:border-zinc-800 text-xs font-semibold">
                   {[
                     { id: 'companies' as const, label: `Verified Companies (${detailData.companies.length})`, icon: Building2 },
                     { id: 'report' as const, label: 'Completion Report & Audit', icon: FileText },
@@ -798,8 +912,8 @@ export function DistrictIntelligenceDashboard({
                         onClick={() => setDetailSubTab(tab.id)}
                         className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg cursor-pointer transition-colors ${
                           detailSubTab === tab.id
-                            ? 'bg-[#0284C7]/10 text-[#0284C7] dark:text-[#38BDF8]'
-                            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            ? 'bg-zinc-100 dark:bg-[#B8F34A]/15 text-[#09090B] dark:text-[#B8F34A]'
+                            : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5" />
@@ -812,37 +926,37 @@ export function DistrictIntelligenceDashboard({
 
               {/* SUBTAB 1: VERIFIED COMPANIES TABLE */}
               {detailSubTab === 'companies' && (
-                <div className="rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <div className="rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
                   {detailData.companies.length === 0 ? (
                     <div className="p-8 text-center space-y-2">
-                      <Clock className="w-8 h-8 text-slate-400 mx-auto" />
-                      <div className="font-semibold text-sm text-[#0F172A] dark:text-white">
+                      <Clock className="w-8 h-8 text-zinc-400 mx-auto" />
+                      <div className="font-semibold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                         {detailData.district.district_name} is Queued (Pending Research)
                       </div>
-                      <p className="text-xs text-slate-500 max-w-md mx-auto">
+                      <p className="text-xs text-zinc-500 max-w-md mx-auto">
                         Per strict one-district-at-a-time execution rules, no unverified companies have been bulk-populated for {detailData.district.district_name}.
                         Complete preceding districts first (Next queued: #{ov.districts_researched + 1} {ov.active_checkpoint.next_district_name ?? 'N/A'}).
                       </p>
                     </div>
                   ) : (
                     <>
-                      <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
+                      <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center gap-2">
                         <div className="relative flex-1 min-w-[200px]">
-                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
                             type="text"
                             value={companySearch}
                             onChange={(e) => setCompanySearch(e.target.value)}
                             placeholder="Search company, MIDC, product, or spare part..."
-                            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 text-xs"
+                            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-xs"
                           />
                         </div>
                         <div className="flex items-center gap-1.5">
-                          <Filter className="w-3.5 h-3.5 text-slate-400" />
+                          <Filter className="w-3.5 h-3.5 text-zinc-400" />
                           <select
                             value={categoryFilter}
                             onChange={(e) => setCategoryFilter(e.target.value)}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 text-xs max-w-[180px]"
+                            className="px-2.5 py-1.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-xs max-w-[180px]"
                           >
                             {districtCategories.map((c) => (
                               <option key={c} value={c}>
@@ -853,7 +967,7 @@ export function DistrictIntelligenceDashboard({
                           <select
                             value={sizeFilter}
                             onChange={(e) => setSizeFilter(e.target.value)}
-                            className="px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 text-xs"
+                            className="px-2.5 py-1.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-xs"
                           >
                             {['All', 'Large', 'Medium', 'Small', 'Micro', 'Unknown'].map((s) => (
                               <option key={s} value={s}>
@@ -864,30 +978,30 @@ export function DistrictIntelligenceDashboard({
                         </div>
                       </div>
 
-                      <div className="divide-y divide-slate-200 dark:divide-slate-800 max-h-[600px] overflow-y-auto">
+                      <div className="divide-y divide-zinc-200 dark:divide-zinc-800 max-h-[600px] overflow-y-auto">
                         {filteredCompanies.map((comp) => (
                           <div
                             key={comp.company_id}
-                            className="p-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors space-y-2"
+                            className="p-4 hover:bg-zinc-50/70 dark:hover:bg-zinc-800/30 transition-colors space-y-2"
                           >
                             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                               <div className="space-y-0.5 min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <span className="font-semibold text-sm text-[#0F172A] dark:text-white">
+                                  <span className="font-semibold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                                     {comp.company_name}
                                   </span>
-                                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-[#0284C7] border border-sky-200 dark:border-sky-800">
+                                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/50 text-[#09090B] dark:text-[#B8F34A] border border-sky-200 dark:border-sky-800">
                                     Level {comp.verification_level}
                                   </span>
-                                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
                                     {comp.enterprise_size}
                                   </span>
                                 </div>
-                                <div className="text-xs text-slate-600 dark:text-slate-300">
-                                  {comp.business_category} · <span className="text-slate-500">{comp.manufacturing_or_trading}</span>
+                                <div className="text-xs text-zinc-600 dark:text-zinc-300">
+                                  {comp.business_category} · <span className="text-zinc-500">{comp.manufacturing_or_trading}</span>
                                 </div>
-                                <div className="text-[11px] text-slate-500 flex items-start gap-1">
-                                  <MapPin className="w-3 h-3 shrink-0 mt-0.5 text-slate-400" />
+                                <div className="text-[11px] text-zinc-500 flex items-start gap-1">
+                                  <MapPin className="w-3 h-3 shrink-0 mt-0.5 text-zinc-400" />
                                   <span>{comp.full_address}</span>
                                 </div>
                               </div>
@@ -898,7 +1012,7 @@ export function DistrictIntelligenceDashboard({
                                     href={comp.website}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-[#0284C7] hover:bg-slate-50 dark:hover:bg-slate-800"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[11px] font-medium text-[#09090B] dark:text-[#B8F34A] hover:bg-zinc-50 dark:hover:bg-zinc-800"
                                   >
                                     <Globe className="w-3 h-3" />
                                     Source
@@ -911,18 +1025,19 @@ export function DistrictIntelligenceDashboard({
                                     setReverifyLevel(comp.verification_level);
                                     setReverifyNotes(comp.evidence_notes);
                                   }}
-                                  className="px-2.5 py-1 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white text-[11px] font-semibold cursor-pointer"
+                                  className="px-2.5 py-1 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-[11px] font-semibold cursor-pointer"
                                 >
                                   Inspect Evidence
                                 </button>
                               </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-slate-500">
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-mono text-zinc-500">
+                              <span>Operating: {comp.operating_status}</span>
+                              <span>Contact: {comp.contact_verification_status}</span>
                               <span>Stock: {comp.stock_availability}</span>
                               <span>Sources: {comp.source_evidence.length}</span>
-                              <span>Confidence: {comp.confidence_score}%</span>
-                              <span>Verified: {comp.last_verified_at}</span>
+                              <span>Observed: {comp.last_verified_at}</span>
                               {comp.conflict_notes && (
                                 <span className="text-amber-600 dark:text-amber-400 font-sans font-medium">
                                   Flagged Note
@@ -939,12 +1054,12 @@ export function DistrictIntelligenceDashboard({
 
               {/* SUBTAB 2: COMPLETION REPORT & COVERAGE AUDIT */}
               {detailSubTab === 'report' && detailData.completionReport && (
-                <div className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-5 text-xs">
+                <div className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-5 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display font-bold text-base text-[#0F172A] dark:text-white">
+                    <h3 className="font-display font-bold text-base text-[#09090B] dark:text-[#F4F4F2]">
                       {detailData.district.district_name} District Completion Report & Data Quality Audit
                     </h3>
-                    <span className="font-mono text-[11px] text-slate-500">
+                    <span className="font-mono text-[11px] text-zinc-500">
                       Next Checkpoint: {detailData.completionReport.resumable_checkpoint.next_queued_district_name ?? 'None'}
                     </span>
                   </div>
@@ -955,48 +1070,48 @@ export function DistrictIntelligenceDashboard({
                       <ShieldCheck className="w-4 h-4" />
                       Coverage Honesty & Zero-Fabrication Audit
                     </div>
-                    <p className="text-slate-700 dark:text-slate-300">
+                    <p className="text-zinc-700 dark:text-zinc-300">
                       <strong>Registered MSME Universe:</strong> {detailData.completionReport.coverage_honesty_notes.registered_msme_universe_note}
                     </p>
-                    <p className="text-slate-700 dark:text-slate-300">
+                    <p className="text-zinc-700 dark:text-zinc-300">
                       <strong>Imported Publicly Verifiable Scope:</strong> {detailData.completionReport.coverage_honesty_notes.publicly_discoverable_scope_note}
                     </p>
-                    <p className="text-slate-700 dark:text-slate-300">
+                    <p className="text-zinc-700 dark:text-zinc-300">
                       <strong>Verification Integrity:</strong> {detailData.completionReport.coverage_honesty_notes.verified_active_scope_note}
                     </p>
-                    <p className="text-slate-700 dark:text-slate-300">
+                    <p className="text-zinc-700 dark:text-zinc-300">
                       <strong>Inventory Integrity:</strong> {detailData.completionReport.coverage_honesty_notes.confirmed_stock_scope_note}
                     </p>
                   </div>
 
                   {/* Breakdown Grids */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="p-4 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800 space-y-2">
-                      <div className="font-semibold text-[#0F172A] dark:text-white">
+                    <div className="p-4 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 space-y-2">
+                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                         6-Level Verification Distribution
                       </div>
                       {detailData.completionReport.breakdown_by_verification_level.map((row) => (
                         <div key={row.level} className="flex items-center justify-between gap-2">
-                          <span className="text-slate-600 dark:text-slate-300 truncate">{row.label}</span>
+                          <span className="text-zinc-600 dark:text-zinc-300 truncate">{row.label}</span>
                           <span className="font-mono font-bold">{row.count}</span>
                         </div>
                       ))}
                     </div>
 
-                    <div className="p-4 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800 space-y-2">
-                      <div className="font-semibold text-[#0F172A] dark:text-white">
+                    <div className="p-4 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 space-y-2">
+                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                         Enterprise Size & Business Model Mix
                       </div>
                       {detailData.completionReport.breakdown_by_enterprise_size.map((row) => (
                         <div key={row.size} className="flex items-center justify-between">
-                          <span className="text-slate-600 dark:text-slate-300">Size: {row.size}</span>
+                          <span className="text-zinc-600 dark:text-zinc-300">Size: {row.size}</span>
                           <span className="font-mono font-bold">{row.count}</span>
                         </div>
                       ))}
-                      <div className="pt-2 border-t border-slate-200 dark:border-slate-700 space-y-1">
+                      <div className="pt-2 border-t border-zinc-200 dark:border-zinc-700 space-y-1">
                         {detailData.completionReport.breakdown_by_business_model.map((row) => (
                           <div key={row.model} className="flex items-center justify-between">
-                            <span className="text-slate-600 dark:text-slate-300">{row.model}</span>
+                            <span className="text-zinc-600 dark:text-zinc-300">{row.model}</span>
                             <span className="font-mono font-bold">{row.count}</span>
                           </div>
                         ))}
@@ -1007,16 +1122,16 @@ export function DistrictIntelligenceDashboard({
                   {/* Out-of-District Rejected Leads */}
                   {detailData.completionReport.rejected_out_of_district.length > 0 && (
                     <div className="space-y-2">
-                      <div className="font-semibold text-[#0F172A] dark:text-white">
+                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                         Out-of-District Leads Rejected ({detailData.completionReport.rejected_out_of_district.length})
                       </div>
-                      <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800">
+                      <div className="divide-y divide-zinc-200 dark:divide-zinc-800 rounded-lg border border-zinc-200 dark:border-zinc-800">
                         {detailData.completionReport.rejected_out_of_district.map((rej) => (
                           <div key={rej.company_name} className="p-3 space-y-0.5">
                             <div className="font-semibold text-rose-700 dark:text-rose-400">
                               {rej.company_name} — Actual: {rej.actual_location}
                             </div>
-                            <div className="text-slate-600 dark:text-slate-400">{rej.reason}</div>
+                            <div className="text-zinc-600 dark:text-zinc-400">{rej.reason}</div>
                           </div>
                         ))}
                       </div>
@@ -1026,20 +1141,20 @@ export function DistrictIntelligenceDashboard({
                   {/* Known Gaps & Sources Consulted */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
-                      <div className="font-semibold text-[#0F172A] dark:text-white">
+                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                         Sources Consulted ({detailData.completionReport.sources_consulted.length})
                       </div>
-                      <ul className="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-400">
+                      <ul className="list-disc pl-4 space-y-1 text-zinc-600 dark:text-zinc-400">
                         {detailData.completionReport.sources_consulted.map((src) => (
                           <li key={src}>{src}</li>
                         ))}
                       </ul>
                     </div>
                     <div className="space-y-1.5">
-                      <div className="font-semibold text-[#0F172A] dark:text-white">
+                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                         Known Data Gaps & Next Audit Steps
                       </div>
-                      <ul className="list-disc pl-4 space-y-1 text-slate-600 dark:text-slate-400">
+                      <ul className="list-disc pl-4 space-y-1 text-zinc-600 dark:text-zinc-400">
                         {detailData.completionReport.known_data_gaps.map((gap) => (
                           <li key={gap}>{gap}</li>
                         ))}
@@ -1051,29 +1166,29 @@ export function DistrictIntelligenceDashboard({
 
               {/* SUBTAB 3: DUPLICATE & SUBSIDIARY REVIEW QUEUE */}
               {detailSubTab === 'duplicates' && (
-                <div className="rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800">
+                <div className="rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800">
                   {detailData.duplicates.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-slate-500">
+                    <div className="p-8 text-center text-xs text-zinc-500">
                       No flagged duplicate or subsidiary candidates for {detailData.district.district_name}.
                     </div>
                   ) : (
                     detailData.duplicates.map((dup) => (
                       <div key={dup.id} className="p-4 space-y-2.5 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="font-semibold text-sm text-[#0F172A] dark:text-white">
+                          <div className="font-semibold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                             {dup.candidate_company_name}
-                            <span className="text-slate-400 font-normal mx-1.5">vs.</span>
-                            <span className="text-[#0284C7]">{dup.primary_company_name}</span>
+                            <span className="text-zinc-400 font-normal mx-1.5">vs.</span>
+                            <span className="text-[#09090B] dark:text-[#B8F34A]">{dup.primary_company_name}</span>
                           </div>
                           <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                             {dup.similarity_score}% match · {dup.status.replace('_', ' ')}
                           </span>
                         </div>
-                        <div className="text-slate-600 dark:text-slate-300">{dup.match_reason}</div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-zinc-600 dark:text-zinc-300">{dup.match_reason}</div>
+                        <div className="text-[11px] text-zinc-500">
                           Candidate Address: {dup.candidate_address}
                         </div>
-                        <div className="text-[11px] text-slate-500">{dup.review_notes}</div>
+                        <div className="text-[11px] text-zinc-500">{dup.review_notes}</div>
 
                         {canMutate && dup.status === 'pending_review' && (
                           <div className="flex flex-wrap gap-2 pt-1">
@@ -1081,7 +1196,7 @@ export function DistrictIntelligenceDashboard({
                               type="button"
                               disabled={savingAction === `dup-${dup.id}`}
                               onClick={() => void handleResolveDuplicate(dup, 'marked_subsidiary')}
-                              className="px-2.5 py-1 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white font-semibold cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer"
                             >
                               Mark Subsidiary / JV
                             </button>
@@ -1089,7 +1204,7 @@ export function DistrictIntelligenceDashboard({
                               type="button"
                               disabled={savingAction === `dup-${dup.id}`}
                               onClick={() => void handleResolveDuplicate(dup, 'kept_separate')}
-                              className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-200 font-semibold cursor-pointer"
                             >
                               Keep Separate
                             </button>
@@ -1111,12 +1226,12 @@ export function DistrictIntelligenceDashboard({
 
               {/* SUBTAB 4: ADMIN IDEMPOTENT CSV IMPORT & JOB HISTORY */}
               {detailSubTab === 'import' && canMutate && (
-                <div className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-4 text-xs">
+                <div className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-4 text-xs">
                   <div>
-                    <h3 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">
+                    <h3 className="font-display font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                       Idempotent District CSV Import — {detailData.district.district_name}
                     </h3>
-                    <p className="text-slate-500 mt-0.5">
+                    <p className="text-zinc-500 mt-0.5">
                       Every row requires a real public <span className="font-mono">source_url</span>. Exact matches update provenance idempotently; uncertain matches go to the Duplicate Review Queue; synthetic/DEMO rows are rejected automatically.
                     </p>
                   </div>
@@ -1128,14 +1243,14 @@ export function DistrictIntelligenceDashboard({
                         type="text"
                         value={csvSourceLabel}
                         onChange={(e) => setCsvSourceLabel(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                        className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                       />
                     </div>
                     <div className="flex items-end">
                       <button
                         type="button"
                         onClick={() => setCsvText(SAMPLE_CSV_TEMPLATE)}
-                        className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                        className="px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer"
                       >
                         Load CSV Header Format Example
                       </button>
@@ -1147,7 +1262,7 @@ export function DistrictIntelligenceDashboard({
                     value={csvText}
                     onChange={(e) => setCsvText(e.target.value)}
                     placeholder="Paste CSV rows with columns: company_name,city,industrial_area,MIDC_name,full_address,pincode,website,enterprise_size,business_category,industry_sector,manufacturing_or_trading,source_name,source_url,verification_level"
-                    className="w-full p-3 rounded-lg font-mono text-[11px] bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                    className="w-full p-3 rounded-lg font-mono text-[11px] bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                   />
 
                   <div className="flex items-center gap-3">
@@ -1155,7 +1270,7 @@ export function DistrictIntelligenceDashboard({
                       type="button"
                       disabled={savingAction === 'csv-import' || !csvText.trim()}
                       onClick={() => void handleCsvImport()}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white font-semibold disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold disabled:opacity-50 cursor-pointer"
                     >
                       {savingAction === 'csv-import' ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1167,7 +1282,7 @@ export function DistrictIntelligenceDashboard({
                   </div>
 
                   {importFeedback && (
-                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 space-y-1">
+                    <div className="p-3 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 space-y-1">
                       <div className="font-semibold text-emerald-700 dark:text-emerald-400">
                         {importFeedback.summary}
                       </div>
@@ -1180,22 +1295,22 @@ export function DistrictIntelligenceDashboard({
                   )}
 
                   {/* Import Job Audit History */}
-                  <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-                    <div className="font-semibold text-[#0F172A] dark:text-white flex items-center gap-1.5">
-                      <Database className="w-3.5 h-3.5 text-[#0284C7]" />
+                  <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+                    <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2] flex items-center gap-1.5">
+                      <Database className="w-3.5 h-3.5 text-[#09090B] dark:text-[#B8F34A]" />
                       Recent Import Jobs ({detailData.importJobs.length})
                     </div>
                     {detailData.importJobs.map((job) => (
                       <div
                         key={job.job_id}
-                        className="p-3 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800 space-y-1"
+                        className="p-3 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 space-y-1"
                       >
                         <div className="flex items-center justify-between font-mono text-[11px]">
-                          <span className="font-semibold text-[#0284C7]">{job.job_id}</span>
-                          <span className="text-slate-500">{job.created_at.slice(0, 19).replace('T', ' ')}</span>
+                          <span className="font-semibold text-[#09090B] dark:text-[#B8F34A]">{job.job_id}</span>
+                          <span className="text-zinc-500">{job.created_at.slice(0, 19).replace('T', ' ')}</span>
                         </div>
-                        <div className="font-medium text-[#0F172A] dark:text-white">{job.source_label}</div>
-                        <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                        <div className="font-medium text-[#09090B] dark:text-[#F4F4F2]">{job.source_label}</div>
+                        <div className="font-mono text-[11px] text-zinc-600 dark:text-zinc-400">
                           Rows: {job.total_rows} · Inserted: {job.inserted_count} · Updated: {job.updated_count} · Duplicates Flagged: {job.duplicate_flagged_count} · Rejected: {job.rejected_count}
                         </div>
                       </div>
@@ -1207,50 +1322,51 @@ export function DistrictIntelligenceDashboard({
           )}
         </div>
       </div>
+      )}
 
       {/* Source Evidence & Verification Inspector Modal */}
       {inspectCompany && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-2xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-6 space-y-5 text-xs">
+        <div className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 rounded-2xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-6 space-y-5 text-xs">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <div className="font-mono text-[11px] text-[#0284C7]">
+                <div className="font-mono text-[11px] text-[#09090B] dark:text-[#B8F34A]">
                   {inspectCompany.company_id} · {inspectCompany.district} District, Maharashtra
                 </div>
-                <h3 className="font-display text-lg font-bold text-[#0F172A] dark:text-white mt-0.5">
+                <h3 className="font-display text-lg font-bold text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
                   {inspectCompany.company_name}
                 </h3>
-                <div className="text-slate-500 mt-0.5">
+                <div className="text-zinc-500 mt-0.5">
                   {inspectCompany.business_category} · {inspectCompany.enterprise_size} · {inspectCompany.manufacturing_or_trading}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setInspectCompany(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+            <p className="text-zinc-700 dark:text-zinc-300 leading-relaxed">
               {inspectCompany.business_description}
             </p>
 
             {/* Structured Attributes Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800">
               <div>
-                <div className="text-slate-400 text-[10px] uppercase">Verified Address</div>
-                <div className="font-medium text-[#0F172A] dark:text-white mt-0.5">{inspectCompany.full_address}</div>
+                <div className="text-zinc-400 text-[10px] uppercase">Verified Address</div>
+                <div className="font-medium text-[#09090B] dark:text-[#F4F4F2] mt-0.5">{inspectCompany.full_address}</div>
               </div>
               <div>
-                <div className="text-slate-400 text-[10px] uppercase">MIDC / Industrial Area</div>
-                <div className="font-medium text-[#0F172A] dark:text-white mt-0.5">
+                <div className="text-zinc-400 text-[10px] uppercase">MIDC / Industrial Area</div>
+                <div className="font-medium text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
                   {inspectCompany.MIDC_name ?? inspectCompany.industrial_area ?? 'Not specified'}
                 </div>
               </div>
               <div>
-                <div className="text-slate-400 text-[10px] uppercase">Coordinates & Geocode Status</div>
+                <div className="text-zinc-400 text-[10px] uppercase">Coordinates & Geocode Status</div>
                 <div className="font-mono mt-0.5">
                   {inspectCompany.latitude !== null && inspectCompany.longitude !== null
                     ? `${inspectCompany.latitude}, ${inspectCompany.longitude}`
@@ -1259,22 +1375,22 @@ export function DistrictIntelligenceDashboard({
                 </div>
               </div>
               <div>
-                <div className="text-slate-400 text-[10px] uppercase">INDIQ Stock & Opt-In</div>
+                <div className="text-zinc-400 text-[10px] uppercase">INDIQ Stock & Opt-In</div>
                 <div className="font-mono mt-0.5">
                   Stock: {inspectCompany.stock_availability} · Opt-In: {String(inspectCompany.inventory_sharing_opt_in)}
                 </div>
               </div>
               <div>
-                <div className="text-slate-400 text-[10px] uppercase">Manufactured / Handled Products</div>
-                <div className="mt-0.5 text-slate-700 dark:text-slate-300">
+                <div className="text-zinc-400 text-[10px] uppercase">Manufactured / Handled Products</div>
+                <div className="mt-0.5 text-zinc-700 dark:text-zinc-300">
                   {inspectCompany.manufactured_products.length > 0
                     ? inspectCompany.manufactured_products.join(', ')
                     : inspectCompany.component_types.join(', ') || 'Pending enrichment'}
                 </div>
               </div>
               <div>
-                <div className="text-slate-400 text-[10px] uppercase">Spare Parts Categories</div>
-                <div className="mt-0.5 text-slate-700 dark:text-slate-300">
+                <div className="text-zinc-400 text-[10px] uppercase">Spare Parts Categories</div>
+                <div className="mt-0.5 text-zinc-700 dark:text-zinc-300">
                   {inspectCompany.spare_parts_categories.join(', ') || 'None specified'}
                 </div>
               </div>
@@ -1291,29 +1407,29 @@ export function DistrictIntelligenceDashboard({
 
             {/* Source Evidence List */}
             <div className="space-y-2">
-              <div className="font-semibold text-[#0F172A] dark:text-white">
+              <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                 Source Evidence & Provenance ({inspectCompany.source_evidence.length})
               </div>
               <div className="space-y-2">
                 {inspectCompany.source_evidence.map((ev) => (
                   <div
                     key={ev.evidence_id}
-                    className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3"
+                    className="p-3 rounded-lg border border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-3"
                   >
                     <div className="space-y-0.5">
-                      <div className="font-semibold text-[#0F172A] dark:text-white">
+                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                         {ev.source_name}{' '}
-                        <span className="font-mono font-normal text-slate-400">
+                        <span className="font-mono font-normal text-zinc-400">
                           ({ev.source_type} · {ev.observed_at})
                         </span>
                       </div>
-                      <div className="text-slate-600 dark:text-slate-400">{ev.evidence_summary}</div>
+                      <div className="text-zinc-600 dark:text-zinc-400">{ev.evidence_summary}</div>
                     </div>
                     <a
                       href={ev.source_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-[#0284C7] font-semibold shrink-0"
+                      className="inline-flex items-center gap-1 text-[#09090B] dark:text-[#B8F34A] font-semibold shrink-0"
                     >
                       Open
                       <ExternalLink className="w-3 h-3" />
@@ -1325,8 +1441,8 @@ export function DistrictIntelligenceDashboard({
 
             {/* Admin Re-Verification Form */}
             {canMutate && (
-              <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                <div className="font-semibold text-[#0F172A] dark:text-white">
+              <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-3">
+                <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                   Admin 6-Level Verification Audit
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1335,7 +1451,7 @@ export function DistrictIntelligenceDashboard({
                     onChange={(e) =>
                       setReverifyLevel(Number(e.target.value) as IndustrialVerificationLevel)
                     }
-                    className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                    className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                   >
                     {([1, 2, 3, 4, 5, 6] as IndustrialVerificationLevel[]).map((lvl) => (
                       <option key={lvl} value={lvl}>
@@ -1348,14 +1464,14 @@ export function DistrictIntelligenceDashboard({
                     value={reverifyNotes}
                     onChange={(e) => setReverifyNotes(e.target.value)}
                     placeholder="Verification evidence notes..."
-                    className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                    className="px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                   />
                 </div>
                 <div className="flex justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => setInspectCompany(null)}
-                    className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer"
+                    className="px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 font-semibold cursor-pointer"
                   >
                     Close
                   </button>
@@ -1363,7 +1479,7 @@ export function DistrictIntelligenceDashboard({
                     type="button"
                     disabled={savingAction === `ver-${inspectCompany.company_id}`}
                     onClick={() => void handleSaveCompanyVerification()}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer"
                   >
                     {savingAction === `ver-${inspectCompany.company_id}` && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />

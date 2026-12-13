@@ -58,15 +58,15 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
 
   return (
     <div className="max-w-2xl mx-auto px-6 py-14">
-      <div className="bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-2xl p-8 space-y-6">
+      <div className="bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-8 space-y-6">
         <div className="space-y-2">
-          <div className="text-xs font-mono uppercase tracking-[0.14em] text-[#0284C7] dark:text-[#38BDF8] font-semibold">
+          <div className="text-xs font-mono uppercase tracking-[0.14em] text-[#09090B] dark:text-[#B8F34A] font-semibold">
             INDIQ Workspace Authentication
           </div>
-          <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+          <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
             {user ? 'Configure your Maharashtra Industrial Workspace' : 'Sign in to INDIQ'}
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
             {user
               ? 'Select whether you operate as a Factory/Buyer procurement team or an Industrial Supplier to customize your workspace.'
               : 'Authenticate securely via Firebase Google Sign-In to persist inventory, RFQs, quotations, and surplus transfer requests.'}
@@ -78,12 +78,12 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
             <button
               type="button"
               onClick={() => void handleGoogleSignIn()}
-              className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0F2C59] hover:bg-[#173D7A] dark:bg-[#0284C7] dark:hover:bg-[#0369A1] text-white text-sm font-semibold transition-colors cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#09090B] hover:bg-zinc-800 dark:bg-[#B8F34A] dark:hover:brightness-95 text-[#F4F4F2] dark:text-[#09090B] text-sm font-semibold transition-colors cursor-pointer"
             >
               <LogIn className="w-4 h-4" />
               Continue with Google Account
             </button>
-            <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 text-center">
               Public catalog search, specification matching, and Maharashtra supplier discovery remain accessible without signing in.
             </p>
           </div>
@@ -95,15 +95,15 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                 onClick={() => setRole('buyer')}
                 className={`p-4 rounded-xl border text-left transition-colors cursor-pointer ${
                   role === 'buyer'
-                    ? 'border-[#0284C7] bg-[#0284C7]/5'
-                    : 'border-slate-200 dark:border-slate-800'
+                    ? 'border-[#09090B] dark:border-[#B8F34A] bg-zinc-100/80 dark:bg-[#B8F34A]/10'
+                    : 'border-zinc-200 dark:border-zinc-800'
                 }`}
               >
-                <Factory className="w-5 h-5 text-[#0284C7] mb-2" />
-                <div className="font-semibold text-sm text-[#0F172A] dark:text-white">
+                <Factory className="w-5 h-5 text-[#09090B] dark:text-[#B8F34A] mb-2" />
+                <div className="font-semibold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                   Factory / Buyer Team
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                   Source spare parts, send RFQs, compare quotes, and request factory surplus.
                 </div>
               </button>
@@ -113,31 +113,31 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                 onClick={() => setRole('supplier')}
                 className={`p-4 rounded-xl border text-left transition-colors cursor-pointer ${
                   role === 'supplier'
-                    ? 'border-[#0284C7] bg-[#0284C7]/5'
-                    : 'border-slate-200 dark:border-slate-800'
+                    ? 'border-[#09090B] dark:border-[#B8F34A] bg-zinc-100/80 dark:bg-[#B8F34A]/10'
+                    : 'border-zinc-200 dark:border-zinc-800'
                 }`}
               >
-                <Building2 className="w-5 h-5 text-[#0284C7] mb-2" />
-                <div className="font-semibold text-sm text-[#0F172A] dark:text-white">
+                <Building2 className="w-5 h-5 text-[#09090B] dark:text-[#B8F34A] mb-2" />
+                <div className="font-semibold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                   Industrial Supplier / Dealer
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                   Manage inventory & CSV stock uploads, confirm stock dates, and quote RFQs.
                 </div>
               </button>
             </div>
 
             {isAdmin && (
-              <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-2 font-medium text-[#0F172A] dark:text-white">
-                  <ShieldCheck className="w-4 h-4 text-[#0284C7]" />
+              <div className="p-3.5 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-2 font-medium text-[#09090B] dark:text-[#F4F4F2]">
+                  <ShieldCheck className="w-4 h-4 text-[#09090B] dark:text-[#B8F34A]" />
                   Platform Admin privileges enabled for {user.email}
                 </span>
                 <button
                   type="button"
                   onClick={() => setRole('admin')}
                   className={`font-semibold cursor-pointer ${
-                    role === 'admin' ? 'text-[#0284C7]' : 'text-slate-500 hover:text-slate-800'
+                    role === 'admin' ? 'text-[#09090B] dark:text-[#B8F34A]' : 'text-zinc-500 hover:text-zinc-800'
                   }`}
                 >
                   {role === 'admin' ? 'Selected: Admin' : 'Use Admin Role'}
@@ -147,7 +147,7 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   Your Full Name
                 </label>
                 <input
@@ -155,11 +155,11 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                   required
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   Factory / Business Name
                 </label>
                 <input
@@ -168,11 +168,11 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                   value={organizationName}
                   onChange={(e) => setOrganizationName(e.target.value)}
                   placeholder="e.g. Precision Gears Pvt Ltd"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   Maharashtra District
                 </label>
                 <select
@@ -182,7 +182,7 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                     const first = MAHARASHTRA_INDUSTRIAL_AREAS.find((a) => a.district === e.target.value);
                     if (first) setIndustrialArea(first.name);
                   }}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                 >
                   {MAHARASHTRA_DISTRICTS.map((d) => (
                     <option key={d} value={d}>
@@ -192,13 +192,13 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   MIDC Industrial Area
                 </label>
                 <select
                   value={industrialArea}
                   onChange={(e) => setIndustrialArea(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                 >
                   {areasForDistrict.map((a) => (
                     <option key={a.id} value={a.name}>
@@ -208,7 +208,7 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
                   Procurement / Maintenance Contact Phone (Optional)
                 </label>
                 <input
@@ -216,7 +216,7 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="+91 98XXXXXXXX"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700"
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
                 />
               </div>
             </div>
@@ -225,7 +225,7 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#0F2C59] hover:bg-[#173D7A] dark:bg-[#0284C7] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-lg bg-[#09090B] hover:bg-zinc-800 dark:bg-[#B8F34A] dark:hover:brightness-95 text-[#F4F4F2] dark:text-[#09090B] text-sm font-semibold cursor-pointer disabled:opacity-60"
               >
                 {saving && <Loader2 className="w-4 h-4 animate-spin" />}
                 Save & Enter Workspace

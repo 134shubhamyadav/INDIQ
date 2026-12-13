@@ -100,17 +100,17 @@ export function BuyerDashboard({
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
-              <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+              <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
                 Factory Procurement Overview
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                 Track active RFQs, supplier quotations, factory surplus transfers, and deliveries.
               </p>
             </div>
             <button
               type="button"
               onClick={onOpenDiscover}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F2C59] hover:bg-[#173D7A] dark:bg-[#0284C7] text-white text-sm font-semibold cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] hover:bg-zinc-800 dark:bg-[#B8F34A] dark:hover:brightness-95 text-[#F4F4F2] dark:text-[#09090B] text-sm font-semibold cursor-pointer"
             >
               <Search className="w-4 h-4" />
               Discover Spare Parts
@@ -129,10 +129,10 @@ export function BuyerDashboard({
                 key={kpi.label}
                 type="button"
                 onClick={() => onChangeTab(kpi.tab)}
-                className="text-left p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 hover:border-[#0284C7] transition-colors cursor-pointer"
+                className="text-left p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 hover:border-[#09090B] dark:hover:border-[#B8F34A] transition-colors cursor-pointer"
               >
-                <div className="text-xs text-slate-500 dark:text-slate-400">{kpi.label}</div>
-                <div className="font-mono text-2xl font-bold text-[#0F172A] dark:text-white mt-1 tabular-nums">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">{kpi.label}</div>
+                <div className="font-mono text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2] mt-1 tabular-nums">
                   {kpi.val}
                 </div>
               </button>
@@ -141,32 +141,32 @@ export function BuyerDashboard({
 
           {/* Recent RFQs & Surplus Activity */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">
+                <h2 className="font-display font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                   Recent RFQs
                 </h2>
                 <button
                   type="button"
                   onClick={() => onChangeTab('rfqs')}
-                  className="text-xs font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-[#09090B] dark:text-[#B8F34A] hover:underline cursor-pointer"
                 >
                   View all →
                 </button>
               </div>
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-zinc-200 dark:divide-zinc-800 text-xs">
                 {rfqs.slice(0, 4).map((r) => (
                   <div key={r.id} className="py-3 flex items-center justify-between gap-2">
                     <div>
-                      <div className="font-semibold text-[#0F172A] dark:text-white">
+                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                         {r.rfqNumber} · {r.partName}
                       </div>
-                      <div className="text-slate-500 font-mono mt-0.5">
+                      <div className="text-zinc-500 font-mono mt-0.5">
                         Qty {r.quantity} · {r.targetDistrict} · {r.urgency.replace('_', ' ')}
                         {r.isDemo ? ' · DEMO' : ''}
                       </div>
                     </div>
-                    <span className="font-mono font-semibold text-[#0284C7] uppercase">
+                    <span className="font-mono font-semibold text-[#09090B] dark:text-[#B8F34A] uppercase">
                       {r.status}
                     </span>
                   </div>
@@ -174,27 +174,27 @@ export function BuyerDashboard({
               </div>
             </div>
 
-            <div className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-3">
+            <div className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">
+                <h2 className="font-display font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                   Factory Surplus Requests
                 </h2>
                 <button
                   type="button"
                   onClick={() => onChangeTab('surplus')}
-                  className="text-xs font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-[#09090B] dark:text-[#B8F34A] hover:underline cursor-pointer"
                 >
                   Explore surplus →
                 </button>
               </div>
-              <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              <div className="divide-y divide-zinc-200 dark:divide-zinc-800 text-xs">
                 {surplusRequests.slice(0, 4).map((sr) => (
                   <div key={sr.id} className="py-3 flex items-center justify-between gap-2">
                     <div>
-                      <div className="font-semibold text-[#0F172A] dark:text-white">
+                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                         {sr.partName} ({sr.requestedQty} qty)
                       </div>
-                      <div className="text-slate-500 mt-0.5">
+                      <div className="text-zinc-500 mt-0.5">
                         From {sr.holderFactoryName}
                         {sr.isDemo ? ' · DEMO' : ''}
                       </div>
@@ -212,31 +212,31 @@ export function BuyerDashboard({
 
       {activeTab === 'saved' && (
         <div className="space-y-4">
-          <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+          <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
             Saved Spare Components ({savedParts.length})
           </h1>
           {savedParts.length === 0 ? (
-            <div className="p-8 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 text-sm text-slate-500">
+            <div className="p-8 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 text-sm text-zinc-500">
               No saved spare parts yet. Bookmark critical parts from Discovery for rapid breakdown procurement.
             </div>
           ) : (
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800">
+            <div className="divide-y divide-zinc-200 dark:divide-zinc-800 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800">
               {savedParts.map((part) => (
                 <div key={part.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="text-xs font-mono text-[#0284C7]">
+                    <div className="text-xs font-mono text-[#09090B] dark:text-[#B8F34A]">
                       {part.sku} · {part.manufacturer} · {part.category}
                     </div>
-                    <div className="font-semibold text-sm text-[#0F172A] dark:text-white mt-0.5">
+                    <div className="font-semibold text-sm text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
                       {part.name}
                     </div>
-                    <div className="text-xs text-slate-500 font-mono">{part.dimensionsSummary}</div>
+                    <div className="text-xs text-zinc-500 font-mono">{part.dimensionsSummary}</div>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => onOpenRfq(part)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white text-xs font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer"
                     >
                       <FileText className="w-3.5 h-3.5" />
                       Create RFQ
@@ -244,7 +244,7 @@ export function BuyerDashboard({
                     <button
                       type="button"
                       onClick={() => void toggleSavePart(part)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs text-zinc-600 dark:text-zinc-300 cursor-pointer"
                     >
                       <Bookmark className="w-3.5 h-3.5" />
                       Remove
@@ -260,22 +260,22 @@ export function BuyerDashboard({
       {activeTab === 'rfqs' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+            <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
               Requests for Quotation ({rfqs.length})
             </h1>
             <button
               type="button"
               onClick={onOpenDiscover}
-              className="px-4 py-2 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white text-xs font-semibold cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer"
             >
               + New RFQ from Catalog
             </button>
           </div>
 
-          <div className="rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 overflow-x-auto">
+          <div className="rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse min-w-[720px]">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D1628] font-mono uppercase text-slate-500">
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#09090B] font-mono uppercase text-zinc-500">
                   <th className="p-3.5">RFQ No.</th>
                   <th className="p-3.5">Spare Part</th>
                   <th className="p-3.5">Qty</th>
@@ -285,27 +285,27 @@ export function BuyerDashboard({
                   <th className="p-3.5 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
                 {rfqs.map((r) => (
                   <tr key={r.id}>
-                    <td className="p-3.5 font-mono font-semibold text-[#0F172A] dark:text-white">
+                    <td className="p-3.5 font-mono font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                       {r.rfqNumber}
-                      {r.isDemo && <span className="block text-[10px] text-slate-400">DEMO</span>}
+                      {r.isDemo && <span className="block text-[10px] text-zinc-400">DEMO</span>}
                     </td>
                     <td className="p-3.5">
-                      <div className="font-semibold text-[#0F172A] dark:text-white">{r.partName}</div>
-                      <div className="font-mono text-slate-500">{r.partSku}</div>
+                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">{r.partName}</div>
+                      <div className="font-mono text-zinc-500">{r.partSku}</div>
                     </td>
                     <td className="p-3.5 font-mono tabular-nums">{r.quantity}</td>
                     <td className="p-3.5 font-mono">{r.urgency.replace('_', ' ')}</td>
                     <td className="p-3.5">{r.targetIndustrialArea}, {r.targetDistrict}</td>
-                    <td className="p-3.5 font-mono font-semibold uppercase text-[#0284C7]">{r.status}</td>
+                    <td className="p-3.5 font-mono font-semibold uppercase text-[#09090B] dark:text-[#B8F34A]">{r.status}</td>
                     <td className="p-3.5 text-right space-x-2">
                       {!r.isDemo && r.buyerUid === user?.uid && r.status === 'draft' && (
                         <button
                           type="button"
                           onClick={() => void changeRfqStatus(r.id, 'submitted', true)}
-                          className="font-semibold text-[#0284C7] hover:underline cursor-pointer"
+                          className="font-semibold text-[#09090B] dark:text-[#B8F34A] hover:underline cursor-pointer"
                         >
                           Submit Now
                         </button>
@@ -330,37 +330,37 @@ export function BuyerDashboard({
 
       {activeTab === 'quotations' && (
         <div className="space-y-4">
-          <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+          <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
             Supplier Quotations Comparison ({quotations.length})
           </h1>
           <div className="grid grid-cols-1 gap-4">
             {quotations.map((q) => (
               <div
                 key={q.id}
-                className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
                 <div className="space-y-1 text-xs">
-                  <div className="font-mono text-[#0284C7]">
+                  <div className="font-mono text-[#09090B] dark:text-[#B8F34A]">
                     {q.rfqNumber} · Status: <strong className="uppercase">{q.status}</strong>
                     {q.isDemo ? ' · DEMO' : ''}
                   </div>
-                  <div className="font-display text-base font-bold text-[#0F172A] dark:text-white">
+                  <div className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
                     {q.partName}
                   </div>
-                  <div className="text-slate-600 dark:text-slate-300">
+                  <div className="text-zinc-600 dark:text-zinc-300">
                     Supplier: <strong>{q.supplierName}</strong> · Lead Time:{' '}
                     <span className="font-mono">{q.leadTimeHours}h</span> · Valid until{' '}
                     <span className="font-mono">{q.validUntil}</span>
                   </div>
-                  {q.notes && <div className="text-slate-500">{q.notes}</div>}
+                  {q.notes && <div className="text-zinc-500">{q.notes}</div>}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-4 shrink-0">
                   <div className="text-right">
-                    <div className="font-mono text-lg font-bold text-[#0F172A] dark:text-white tabular-nums">
+                    <div className="font-mono text-lg font-bold text-[#09090B] dark:text-[#F4F4F2] tabular-nums">
                       ₹{q.totalPriceInr.toLocaleString('en-IN')}
                     </div>
-                    <div className="font-mono text-[11px] text-slate-500">
+                    <div className="font-mono text-[11px] text-zinc-500">
                       ₹{q.unitPriceInr.toLocaleString('en-IN')} × {q.quantity} qty
                     </div>
                   </div>
@@ -379,7 +379,7 @@ export function BuyerDashboard({
                         <button
                           type="button"
                           onClick={() => void rejectQuotation(q.id)}
-                          className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-600 dark:text-zinc-300 cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                           Reject
@@ -396,36 +396,36 @@ export function BuyerDashboard({
 
       {activeTab === 'orders' && (
         <div className="space-y-4">
-          <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+          <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
             Procurement Tracking ({orders.length})
           </h1>
           <div className="grid grid-cols-1 gap-4">
             {orders.map((ord) => (
               <div
                 key={ord.id}
-                className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               >
                 <div className="space-y-1 text-xs">
-                  <div className="font-mono text-[#0284C7] font-semibold">
+                  <div className="font-mono text-[#09090B] dark:text-[#B8F34A] font-semibold">
                     {ord.orderNumber} · {ord.status.replace('_', ' ').toUpperCase()}
                     {ord.isDemo ? ' · DEMO' : ''}
                   </div>
-                  <div className="font-display text-base font-bold text-[#0F172A] dark:text-white">
+                  <div className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
                     {ord.partName} ({ord.quantity} qty)
                   </div>
-                  <div className="text-slate-500">
+                  <div className="text-zinc-500">
                     Supplier: {ord.supplierName} · Delivery: {ord.deliveryDistrict} · ETA {ord.expectedDeliveryDate}
                   </div>
                 </div>
                 <div className="flex items-center gap-4">
-                  <span className="font-mono font-bold text-base text-[#0F172A] dark:text-white">
+                  <span className="font-mono font-bold text-base text-[#09090B] dark:text-[#F4F4F2]">
                     ₹{ord.totalPriceInr.toLocaleString('en-IN')}
                   </span>
                   {!ord.isDemo && ord.buyerUid === user?.uid && ord.status !== 'delivered' && (
                     <button
                       type="button"
                       onClick={() => void advanceOrderStatus(ord.id, 'delivered')}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0F2C59] dark:bg-[#0284C7] text-white text-xs font-semibold cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer"
                     >
                       <PackageCheck className="w-3.5 h-3.5" />
                       Confirm Delivery
@@ -447,10 +447,10 @@ export function BuyerDashboard({
       {activeTab === 'surplus' && (
         <div className="space-y-6">
           <div>
-            <h1 className="font-display text-2xl font-bold text-[#0F172A] dark:text-white">
+            <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
               Factory-to-Factory Surplus Network
             </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
               Unused sealed maintenance spares held by participating Maharashtra factories.
             </p>
           </div>
@@ -463,7 +463,7 @@ export function BuyerDashboard({
               return (
                 <div
                   key={inv.id}
-                  className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 flex flex-col justify-between space-y-3"
+                  className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between space-y-3"
                 >
                   <div className="space-y-1 text-xs">
                     <div className="font-mono text-amber-700 dark:text-amber-400 font-semibold flex items-center gap-1.5">
@@ -471,15 +471,15 @@ export function BuyerDashboard({
                       {inv.supplierName} · {inv.district}
                       {inv.isDemo ? ' · DEMO' : ''}
                     </div>
-                    <div className="font-display text-base font-bold text-[#0F172A] dark:text-white">
+                    <div className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
                       {inv.partName}
                     </div>
-                    <div className="font-mono text-slate-500">
+                    <div className="font-mono text-zinc-500">
                       {inv.partSku} · {INVENTORY_STATUS_LABELS[inv.status]} ({inv.quantity} qty) · {freshness}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <span className="font-mono font-bold text-sm text-[#0F172A] dark:text-white">
+                  <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                    <span className="font-mono font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                       ₹{inv.unitPriceInr.toLocaleString('en-IN')} / unit
                     </span>
                     {part && (

@@ -5,7 +5,97 @@ export type ProvenanceType =
   | 'unverified'
   | 'synthetic_demo';
 
+export type PlantDepartment =
+  | 'Ash Handling Plant'
+  | 'Process Valves & Piping'
+  | 'Rotating Equipment'
+  | 'Electrical, Hydraulics & Pneumatics'
+  | 'Material Handling'
+  | 'Boiler, Steam & Utility';
+
+export interface PlantDepartmentInfo {
+  id: PlantDepartment;
+  shortLabel: string;
+  tagline: string;
+  examples: string;
+}
+
+export const PLANT_DEPARTMENT_META: PlantDepartmentInfo[] = [
+  {
+    id: 'Ash Handling Plant',
+    shortLabel: 'Ash Handling',
+    tagline: 'Pneumatic & wet ash conveying, dome valves, slurry wear parts',
+    examples: 'Dome valves, inflatable seals, knife gates, Cr27 impellers, basalt bends',
+  },
+  {
+    id: 'Process Valves & Piping',
+    shortLabel: 'Valves & Piping',
+    tagline: 'Isolation, throttling, check valves, actuators & flange seals',
+    examples: 'Gate, globe, wafer butterfly, swing NRV, actuators, flange gaskets',
+  },
+  {
+    id: 'Rotating Equipment',
+    shortLabel: 'Rotating Equip.',
+    tagline: 'Bearings, motors, centrifugal & hydraulic pumps, gearboxes',
+    examples: 'Deep-groove & spherical bearings, IE2/IE3 motors, worm & helical drives',
+  },
+  {
+    id: 'Electrical, Hydraulics & Pneumatics',
+    shortLabel: 'Elec / Hyd / Pneu',
+    tagline: 'Control valves, cylinders, sensors, drives & switchgear',
+    examples: '4WE6 solenoids, ISO cylinders, M18 sensors, contactors, VFDs',
+  },
+  {
+    id: 'Material Handling',
+    shortLabel: 'Material Handling',
+    tagline: 'Conveyors, idlers, scraper chains, belts, pulleys & crushers',
+    examples: 'Troughing idlers, submerged drag chains, SPB belts, crusher hammers',
+  },
+  {
+    id: 'Boiler, Steam & Utility',
+    shortLabel: 'Boiler & Utility',
+    tagline: 'Baghouse dust collectors, steam lines, safety valves & air plants',
+    examples: 'Pulse-jet valves, steam traps, boiler safety valves, compressor filters',
+  },
+];
+
+export const ALL_PLANT_DEPARTMENTS: PlantDepartment[] = PLANT_DEPARTMENT_META.map((d) => d.id);
+
+export type PartDiagramType =
+  | 'dome_valve'
+  | 'inflatable_seal'
+  | 'knife_gate_valve'
+  | 'slurry_impeller'
+  | 'rotary_airlock'
+  | 'wear_elbow'
+  | 'gate_valve'
+  | 'butterfly_valve'
+  | 'globe_valve'
+  | 'check_valve'
+  | 'flange_gasket'
+  | 'pulse_jet_valve'
+  | 'steam_trap'
+  | 'safety_relief_valve'
+  | 'conveyor_idler'
+  | 'scraper_chain'
+  | 'ball_bearing'
+  | 'roller_bearing'
+  | 'pillow_block'
+  | 'induction_motor'
+  | 'centrifugal_pump'
+  | 'worm_gearbox'
+  | 'v_belt_pulley'
+  | 'solenoid_valve'
+  | 'pneumatic_cylinder'
+  | 'proximity_sensor'
+  | 'filter_element'
+  | 'coupling_fastener';
+
 export type PartCategory =
+  | 'Ash Handling Spares'
+  | 'Industrial Valves'
+  | 'Material Handling'
+  | 'Boiler & Steam Spares'
   | 'Bearings'
   | 'Motors'
   | 'Pumps'
@@ -13,7 +103,6 @@ export type PartCategory =
   | 'Belts & Pulleys'
   | 'Hydraulic Components'
   | 'Pneumatic Components'
-  | 'Industrial Valves'
   | 'Electrical Components'
   | 'Sensors'
   | 'Filters'
@@ -23,6 +112,10 @@ export type PartCategory =
   | 'Machine Accessories';
 
 export const ALL_PART_CATEGORIES: PartCategory[] = [
+  'Ash Handling Spares',
+  'Industrial Valves',
+  'Material Handling',
+  'Boiler & Steam Spares',
   'Bearings',
   'Motors',
   'Pumps',
@@ -30,7 +123,6 @@ export const ALL_PART_CATEGORIES: PartCategory[] = [
   'Belts & Pulleys',
   'Hydraulic Components',
   'Pneumatic Components',
-  'Industrial Valves',
   'Electrical Components',
   'Sensors',
   'Filters',
@@ -61,6 +153,19 @@ export interface PartSpecificationMap {
   [key: string]: string | number | boolean;
 }
 
+export type PartImageKey =
+  | 'bearing'
+  | 'motor'
+  | 'hydraulic'
+  | 'gearbox'
+  | 'ash_dome_valve'
+  | 'slurry_impeller'
+  | 'process_valve'
+  | 'conveyor_idler'
+  | 'boiler_pulse_valve'
+  | 'pneumatic_sensor'
+  | 'schematic';
+
 export interface CatalogPart {
   id: string;
   name: string;
@@ -68,6 +173,7 @@ export interface CatalogPart {
   manufacturer: string;
   mpn: string;
   altMpns: string[];
+  department?: PlantDepartment;
   category: PartCategory;
   subType: string;
   description: string;
@@ -78,7 +184,9 @@ export interface CatalogPart {
   referencePriceInr: number;
   moq: number;
   unit: string;
-  imageKey: 'bearing' | 'motor' | 'hydraulic' | 'gearbox' | 'schematic';
+  imageKey: PartImageKey;
+  diagramType?: PartDiagramType;
+  fitmentChecklist?: string[];
   datasheetRef?: string;
   provenance: ProvenanceType;
   sourceName: string;
@@ -99,7 +207,7 @@ export const VERIFICATION_LEVEL_LABELS: Record<SupplierVerificationLevel, string
 export interface SupplierProfile {
   id: string;
   businessName: string;
-  entityType: 'industrial_supplier' | 'authorized_dealer' | 'participating_factory';
+  entityType: 'industrial_supplier' | 'authorized_dealer' | 'participating_factory' | 'repair_shop';
   categoriesSupplied: PartCategory[];
   industrialAreaId: string;
   industrialAreaName: string;
@@ -142,7 +250,7 @@ export interface InventoryRecord {
   id: string;
   supplierId: string;
   supplierName: string;
-  supplierType: 'industrial_supplier' | 'authorized_dealer' | 'participating_factory';
+  supplierType: 'industrial_supplier' | 'authorized_dealer' | 'participating_factory' | 'repair_shop';
   ownerUid?: string;
   partId: string;
   partSku: string;
@@ -179,7 +287,7 @@ export interface NearbySupplierOffer {
   inventoryId: string;
   supplierId: string;
   supplierName: string;
-  supplierType: 'industrial_supplier' | 'authorized_dealer' | 'participating_factory';
+  supplierType: 'industrial_supplier' | 'authorized_dealer' | 'participating_factory' | 'repair_shop';
   district: string;
   industrialAreaName: string;
   distanceKm: number | null;
@@ -429,4 +537,59 @@ export interface UrgentBroadcastRecord {
   receipts: WebhookDeliveryReceipt[];
   createdAt: string;
 }
+
+export interface MessyInventoryDraftItem {
+  id: string;
+  rawLine: string;
+  matchedPartId: string | null;
+  matchedPartSku: string;
+  matchedPartName: string;
+  category: PartCategory;
+  quantity: number;
+  unitPriceInr: number;
+  isSurplus: boolean;
+  surplusCondition: 'unused_sealed' | 'unused_open_box' | 'oem_overstock';
+  shelfLocation: string;
+  confidence: number;
+  warnings: string[];
+}
+
+export type ExpressHoldStatus =
+  | 'requested'
+  | 'confirmed_held'
+  | 'runner_dispatched'
+  | 'picked_up_line_restored'
+  | 'cancelled';
+
+export interface ExpressHoldRecord {
+  id: string;
+  holdCode: string;
+  pickupOtp: string;
+  partId: string;
+  partSku: string;
+  partName: string;
+  quantity: number;
+  unitPriceInr: number;
+  totalPriceInr: number;
+  supplierId: string;
+  supplierName: string;
+  supplierType: SupplierProfile['entityType'];
+  supplierArea: string;
+  supplierDistrict: string;
+  distanceKm: number | null;
+  requesterOrg: string;
+  requesterContact: string;
+  machineLineNote: string;
+  pickupMode: 'self_pickup_runner' | 'local_tempo_porter';
+  pickupEtaMinutes: number;
+  hourlyDowntimeCostInr: number;
+  baselineCourierHours: number;
+  estimatedDowntimeSavedInr: number;
+  status: ExpressHoldStatus;
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+  isDemo?: boolean;
+}
+
 

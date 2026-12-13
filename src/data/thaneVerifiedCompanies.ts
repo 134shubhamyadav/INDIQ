@@ -55,7 +55,8 @@ interface ThaneSeedInput {
   }>;
 }
 
-const DISCOVERY_DATE = '2026-12-12';
+const DISCOVERY_DATE = '2026-02-12';
+const MAHARASHTRA_PIN_REGEX = /^4[0-4]\d{4}$/;
 
 function buildThaneRecord(input: ThaneSeedInput): IndustrialCompanyRecord {
   const primary = input.sources[0];
@@ -69,7 +70,25 @@ function buildThaneRecord(input: ThaneSeedInput): IndustrialCompanyRecord {
     evidence_summary: s.summary,
   }));
 
-  const hasExactPin = Boolean(input.pincode && /^\d{6}$/.test(input.pincode));
+  const hasExactPin = Boolean(input.pincode && MAHARASHTRA_PIN_REGEX.test(input.pincode));
+  const hasAuthoritativeSource =
+    Boolean(input.website) ||
+    input.sources.some(
+      (s) =>
+        s.type === 'official_company_website' ||
+        s.type === 'government_portal' ||
+        s.type === 'public_corporate_registry' ||
+        s.type === 'midc_registry'
+    );
+  const maxPermittedLevel: IndustrialVerificationLevel = hasAuthoritativeSource
+    ? 3
+    : input.sources.length >= 2
+      ? 2
+      : 1;
+  const enforcedLevel = Math.min(
+    input.verification_level,
+    maxPermittedLevel
+  ) as IndustrialVerificationLevel;
 
   return {
     company_id: input.company_id,
@@ -79,8 +98,8 @@ function buildThaneRecord(input: ThaneSeedInput): IndustrialCompanyRecord {
     company_type: input.company_type,
     business_description: input.business_description,
     year_established: null,
-    website: input.website,
-    official_company_profile: input.website,
+    website: input.website || null,
+    official_company_profile: input.website || null,
     registration_identifiers: {
       cin: null,
       gstin: null,
@@ -95,7 +114,7 @@ function buildThaneRecord(input: ThaneSeedInput): IndustrialCompanyRecord {
     industrial_area: input.industrial_area,
     MIDC_name: input.MIDC_name,
     full_address: input.full_address,
-    pincode: input.pincode,
+    pincode: hasExactPin ? input.pincode : null,
     latitude: null,
     longitude: null,
     location_source: primary.name,
@@ -112,18 +131,17 @@ function buildThaneRecord(input: ThaneSeedInput): IndustrialCompanyRecord {
     nic_classification: null,
     manufacturing_or_trading: input.manufacturing_or_trading,
     factory_or_office_or_warehouse: input.factory_or_office_or_warehouse,
-    operating_status: 'Active',
+    operating_status: 'Unknown',
 
     public_business_email: null,
     public_business_phone: null,
-    official_contact_page: input.website,
+    official_contact_page: null,
     public_business_address: input.full_address,
     contact_person: null,
-    contact_source: primary.name,
-    contact_verification_status:
-      primary.type === 'official_company_website'
-        ? 'official_website_verified'
-        : 'directory_listed_unverified',
+    contact_source: null,
+    contact_verification_status: input.website
+      ? 'website_only_unverified_contact'
+      : 'directory_listed_unverified',
 
     manufactured_products: input.manufactured_products,
     spare_parts_categories: input.spare_parts_categories,
@@ -151,8 +169,8 @@ function buildThaneRecord(input: ThaneSeedInput): IndustrialCompanyRecord {
     source_record_id: null,
     date_discovered: DISCOVERY_DATE,
     last_verified_at: DISCOVERY_DATE,
-    verification_level: input.verification_level,
-    confidence_score: input.confidence_score,
+    verification_level: enforcedLevel,
+    confidence_score: Math.min(input.confidence_score, enforcedLevel === 3 ? 90 : enforcedLevel === 2 ? 78 : 65),
     evidence_notes: input.evidence_notes,
     conflict_notes: input.conflict_notes ?? null,
     data_quality_status: hasExactPin ? 'verified_partial_contact' : 'needs_address_review',

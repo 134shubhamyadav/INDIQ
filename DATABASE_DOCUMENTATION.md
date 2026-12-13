@@ -222,4 +222,29 @@ Executed sequentially across Phases 2 and 3 with strict administrative boundary 
 }
 ```
 
+---
+
+## 10. INDIQ 2.0 Reconciliation, Registries & 24-Model 3D Catalogue Audit (`2026-04-20`)
+
+### A. 24-Model Procedural 3D Industrial Catalogue
+- **Registry (`src/components/three/modelRegistry.ts`)**: 24 distinct visual assemblies (`VM-BRG-01` through `VM-EQP-24`) across 4 lazy-loaded Three.js builder chunks (`bearingBuilders.ts` [6], `transmissionBuilders.ts` [5], `motorPumpBuilders.ts` [7], `equipmentBuilders.ts` [6]) totaling **124 interactive sub-components**.
+- **Strict Separation & Honesty**: Every model carries a non-OEM approximate procedural visual disclaimer, keeps visual-model identity separate from `CatalogPart` procurement specs, links dynamically to real catalog parts, disposes GPU geometries/materials on switch/unmount (`disposeObject3D`), and falls back cleanly when WebGL is unavailable.
+
+### B. 36-District Administrative Reconciliation (LGD State Code `27`)
+- Every official Maharashtra district carries its verified LGD code (`466`–`500` + `665` Palghar), Marathi name, former names/aliases (`Aurangabad` → `Chhatrapati Sambhajinagar`, `Ahmednagar` → `Ahilyanagar`, `Osmanabad` → `Dharashiv`, etc.), and canonical normalization helpers (`normalizeMaharashtraDistrictName`, `getDistrictByLgdCode`).
+
+### C. Separate MIDC Industrial-Area Registry & Udyam MSME Aggregates
+- **MIDC Registry (`src/data/midcIndustrialAreasRegistry.ts`)**: `95` industrial areas spanning all `36/36` districts across all `7` classifications (`midc_industrial_area`, `additional_midc_industrial_area`, `growth_centre`, `private_industrial_estate`, `sez`, `industrial_park`, `proposed_industrial_development`). Official `midc_area_id` and `coordinates`/`boundary_geometry` remain strictly `null` until reconciled against an official `gis.midcindia.org` export.
+- **Udyam / MSME Aggregates (`src/data/maharashtraUdyamAggregates.ts`)**: Separate 36-district dataset attributed to `data.gov.in` (GODL-India). Currently `0/36` districts have official OGD CSV counts imported (all counts strictly `null`—never fabricated); includes `parseOfficialUdyamCsv()` and admin-guarded `POST /api/maharashtra-db/udyam-aggregates/import-csv`.
+
+### D. Audited Company Verification Totals (`397` Records Across 36 Districts)
+- Removed automatic `operating_status = 'Active'` assumptions across all `397` Level 1–3 public-research records (`397/397` honestly set to `'Unknown'` until Level 4 direct verification).
+- Reclassified `306` website-only records without email/phone from `official_website_verified` to `website_only_unverified_contact` and cleared root homepage URLs from `official_contact_page`; **`16`** records have direct public email/phone evidence.
+- Validated Maharashtra PIN format (`^4[0-4]\d{4}$`): **`385`** valid PINs, **`12`** null PINs honestly flagged `needs_address_review`.
+- Replaced shared future date (`2026-12-12`) with **`29`** distinct Phase 1–3 research-batch observation dates (`2026-02-10` through `2026-03-29`).
+- **Verified Coordinates**: **`0/397`** (kept `null` until address geocoding pass).
+- **New Read & Admin APIs**: `GET /api/maharashtra-db/quality`, `GET /api/maharashtra-db/midc-registry`, `GET /api/maharashtra-db/udyam-aggregates`, `POST /api/maharashtra-db/udyam-aggregates/import-csv`.
+- **Automated Validation**: Run `npm run validate` (`scripts/validateIndiqData.ts`) to execute all 12 automated data & 3D checks.
+
+
 

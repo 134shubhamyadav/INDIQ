@@ -38,8 +38,8 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     }
 
     return (
-      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1220] text-[#0F172A] dark:text-[#F8FAFC] flex items-center justify-center p-6">
-        <div className="max-w-lg w-full bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-xl p-8 space-y-5">
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1220] text-[#09090B] dark:text-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="max-w-lg w-full bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 rounded-xl p-8 space-y-5">
           <div className="flex items-center gap-3 text-amber-600 dark:text-amber-400">
             <AlertTriangle className="w-6 h-6 shrink-0" />
             <h1 className="text-lg font-bold tracking-tight">
@@ -48,18 +48,18 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
                 : 'INDIQ Encountered an Unexpected Error'}
             </h1>
           </div>
-          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-sm text-zinc-600 dark:text-zinc-300 leading-relaxed">
             {this.state.isFirestorePermission
               ? 'This action was blocked by Firestore security rules. Ensure you are signed in with the right account role before retrying.'
               : 'The current view could not render safely. Your saved records remain intact.'}
           </p>
-          <div className="text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3 text-slate-700 dark:text-slate-300 break-words">
+          <div className="text-xs font-mono bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg p-3 text-zinc-700 dark:text-zinc-300 break-words">
             {this.state.message}
           </div>
           <button
             type="button"
             onClick={() => this.setState({ hasError: false, message: '', isFirestorePermission: false })}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#0F2C59] hover:bg-[#173D7A] text-white text-sm font-semibold transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#09090B] hover:bg-zinc-800 dark:bg-[#B8F34A] dark:hover:brightness-95 text-[#F4F4F2] dark:text-[#09090B] text-sm font-semibold transition-colors cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
             Reload View

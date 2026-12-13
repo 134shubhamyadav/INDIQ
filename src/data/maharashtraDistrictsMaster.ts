@@ -9,7 +9,216 @@ import type { DistrictResearchProgress, MaharashtraDistrictMaster } from '../typ
  * - Buldhana (official Maharashtra district in Amravati Division) is included at #36 to complete
  *   all 36 official administrative districts of Maharashtra.
  */
-export const MAHARASHTRA_36_DISTRICTS: MaharashtraDistrictMaster[] = [
+export const MAHARASHTRA_LGD_STATE_CODE = 27 as const;
+export const MAHARASHTRA_LGD_LAST_CHECKED = '2026-04-20';
+export const MAHARASHTRA_ADMINISTRATIVE_SOURCE =
+  'Local Government Directory (https://lgdirectory.gov.in/) & Maharashtra Land Records / Mahabhumi (https://mahavillages.mahabhumi.gov.in/)';
+
+interface LgdDistrictEnrichment {
+  lgd_district_code: number;
+  marathi_name: string;
+  aliases: string[];
+}
+
+/**
+ * Official Local Government Directory (LGD) codes (State Code 27 — Maharashtra)
+ * and official Marathi names + former/alternate spellings for all 36 districts.
+ */
+export const MAHARASHTRA_LGD_REGISTRY: Record<string, LgdDistrictEnrichment> = {
+  'mh-ahilyanagar': {
+    lgd_district_code: 466,
+    marathi_name: 'अहिल्यानगर',
+    aliases: ['Ahilyanagar', 'Ahmednagar', 'Ahmadnagar', 'A.Nagar', 'Nagar', 'अहिल्यानगर'],
+  },
+  'mh-akola': {
+    lgd_district_code: 467,
+    marathi_name: 'अकोला',
+    aliases: ['Akola', 'अकोला'],
+  },
+  'mh-amravati': {
+    lgd_district_code: 468,
+    marathi_name: 'अमरावती',
+    aliases: ['Amravati', 'Amraoti', 'अमरावती'],
+  },
+  'mh-chhatrapati-sambhajinagar': {
+    lgd_district_code: 469,
+    marathi_name: 'छत्रपती संभाजीनगर',
+    aliases: ['Chhatrapati Sambhajinagar', 'Sambhajinagar', 'Aurangabad', 'Chh. Sambhajinagar', 'छत्रपती संभाजीनगर'],
+  },
+  'mh-beed': {
+    lgd_district_code: 470,
+    marathi_name: 'बीड',
+    aliases: ['Beed', 'Bid', 'Bhir', 'बीड'],
+  },
+  'mh-bhandara': {
+    lgd_district_code: 471,
+    marathi_name: 'भंडारा',
+    aliases: ['Bhandara', 'भंडारा'],
+  },
+  'mh-buldhana': {
+    lgd_district_code: 472,
+    marathi_name: 'बुलढाणा',
+    aliases: ['Buldhana', 'Buldana', 'बुलढाणा'],
+  },
+  'mh-chandrapur': {
+    lgd_district_code: 473,
+    marathi_name: 'चंद्रपूर',
+    aliases: ['Chandrapur', 'Chanda', 'चंद्रपूर'],
+  },
+  'mh-dhule': {
+    lgd_district_code: 474,
+    marathi_name: 'धुळे',
+    aliases: ['Dhule', 'Dhulia', 'धुळे'],
+  },
+  'mh-gadchiroli': {
+    lgd_district_code: 475,
+    marathi_name: 'गडचिरोली',
+    aliases: ['Gadchiroli', 'Garhchiroli', 'गडचिरोली'],
+  },
+  'mh-gondia': {
+    lgd_district_code: 476,
+    marathi_name: 'गोंदीया',
+    aliases: ['Gondia', 'Gondiya', 'गोंदीया', 'गोंदिया'],
+  },
+  'mh-hingoli': {
+    lgd_district_code: 477,
+    marathi_name: 'हिंगोली',
+    aliases: ['Hingoli', 'हिंगोली'],
+  },
+  'mh-jalgaon': {
+    lgd_district_code: 478,
+    marathi_name: 'जळगाव',
+    aliases: ['Jalgaon', 'East Khandesh', 'जळगाव'],
+  },
+  'mh-jalna': {
+    lgd_district_code: 479,
+    marathi_name: 'जालना',
+    aliases: ['Jalna', 'जालना'],
+  },
+  'mh-kolhapur': {
+    lgd_district_code: 480,
+    marathi_name: 'कोल्हापूर',
+    aliases: ['Kolhapur', 'कोल्हापूर'],
+  },
+  'mh-latur': {
+    lgd_district_code: 481,
+    marathi_name: 'लातूर',
+    aliases: ['Latur', 'लातूर'],
+  },
+  'mh-mumbai-city': {
+    lgd_district_code: 482,
+    marathi_name: 'मुंबई',
+    aliases: ['Mumbai City', 'Mumbai', 'Mumbai (Island City)', 'Greater Mumbai City', 'Bombay City', 'मुंबई'],
+  },
+  'mh-mumbai-suburban': {
+    lgd_district_code: 483,
+    marathi_name: 'मुंबई उपनगर',
+    aliases: ['Mumbai Suburban', 'Suburban Mumbai', 'Mumbai Suburbs', 'मुंबई उपनगर'],
+  },
+  'mh-nagpur': {
+    lgd_district_code: 484,
+    marathi_name: 'नागपूर',
+    aliases: ['Nagpur', 'नागपूर'],
+  },
+  'mh-nanded': {
+    lgd_district_code: 485,
+    marathi_name: 'नांदेड',
+    aliases: ['Nanded', 'नांदेड'],
+  },
+  'mh-nandurbar': {
+    lgd_district_code: 486,
+    marathi_name: 'नंदूरबार',
+    aliases: ['Nandurbar', 'नंदूरबार'],
+  },
+  'mh-nashik': {
+    lgd_district_code: 487,
+    marathi_name: 'नाशिक',
+    aliases: ['Nashik', 'Nasik', 'नाशिक'],
+  },
+  'mh-dharashiv': {
+    lgd_district_code: 488,
+    marathi_name: 'धाराशिव',
+    aliases: ['Dharashiv', 'Osmanabad', 'Usmanabad', 'धाराशिव'],
+  },
+  'mh-parbhani': {
+    lgd_district_code: 489,
+    marathi_name: 'परभणी',
+    aliases: ['Parbhani', 'परभणी'],
+  },
+  'mh-pune': {
+    lgd_district_code: 490,
+    marathi_name: 'पुणे',
+    aliases: ['Pune', 'Poona', 'पुणे'],
+  },
+  'mh-raigad': {
+    lgd_district_code: 491,
+    marathi_name: 'रायगड',
+    aliases: ['Raigad', 'Raigarh (Maharashtra)', 'Kolaba', 'Kulaba', 'रायगड'],
+  },
+  'mh-ratnagiri': {
+    lgd_district_code: 492,
+    marathi_name: 'रत्नागिरी',
+    aliases: ['Ratnagiri', 'रत्नागिरी'],
+  },
+  'mh-sangli': {
+    lgd_district_code: 493,
+    marathi_name: 'सांगली',
+    aliases: ['Sangli', 'सांगली'],
+  },
+  'mh-satara': {
+    lgd_district_code: 494,
+    marathi_name: 'सातारा',
+    aliases: ['Satara', 'सातारा'],
+  },
+  'mh-sindhudurg': {
+    lgd_district_code: 495,
+    marathi_name: 'सिंधुदुर्ग',
+    aliases: ['Sindhudurg', 'सिंधुदुर्ग'],
+  },
+  'mh-solapur': {
+    lgd_district_code: 496,
+    marathi_name: 'सोलापूर',
+    aliases: ['Solapur', 'Sholapur', 'सोलापूर'],
+  },
+  'mh-thane': {
+    lgd_district_code: 497,
+    marathi_name: 'ठाणे',
+    aliases: ['Thane', 'Thana', 'ठाणे'],
+  },
+  'mh-wardha': {
+    lgd_district_code: 498,
+    marathi_name: 'वर्धा',
+    aliases: ['Wardha', 'वर्धा'],
+  },
+  'mh-washim': {
+    lgd_district_code: 499,
+    marathi_name: 'वाशिम',
+    aliases: ['Washim', 'Wasim', 'वाशिम'],
+  },
+  'mh-yavatmal': {
+    lgd_district_code: 500,
+    marathi_name: 'यवतमाळ',
+    aliases: ['Yavatmal', 'Yeotmal', 'यवतमाळ'],
+  },
+  'mh-palghar': {
+    lgd_district_code: 665,
+    marathi_name: 'पालघर',
+    aliases: ['Palghar', 'पालघर'],
+  },
+};
+
+type DistrictBaseRecord = Omit<
+  MaharashtraDistrictMaster,
+  | 'lgd_district_code'
+  | 'lgd_state_code'
+  | 'state'
+  | 'marathi_name'
+  | 'aliases'
+  | 'administrative_source'
+  | 'last_checked_date'
+>;
+
+const MAHARASHTRA_36_DISTRICTS_BASE: DistrictBaseRecord[] = [
   // ==================== PHASE 1: MAJOR INDUSTRIAL DISTRICTS (1-10) ====================
   {
     district_id: 'mh-pune',
@@ -560,11 +769,82 @@ export const MAHARASHTRA_36_DISTRICTS: MaharashtraDistrictMaster[] = [
   },
 ];
 
+export const MAHARASHTRA_36_DISTRICTS: MaharashtraDistrictMaster[] = MAHARASHTRA_36_DISTRICTS_BASE.map(
+  (base) => {
+    const lgd = MAHARASHTRA_LGD_REGISTRY[base.district_id];
+    if (!lgd) {
+      throw new Error(`Missing LGD enrichment entry for district_id: ${base.district_id}`);
+    }
+    return {
+      ...base,
+      lgd_district_code: lgd.lgd_district_code,
+      lgd_state_code: MAHARASHTRA_LGD_STATE_CODE,
+      state: 'Maharashtra',
+      marathi_name: lgd.marathi_name,
+      aliases: lgd.aliases,
+      administrative_source: MAHARASHTRA_ADMINISTRATIVE_SOURCE,
+      last_checked_date: MAHARASHTRA_LGD_LAST_CHECKED,
+    };
+  }
+);
+
+const DISTRICT_BY_ID = new Map<string, MaharashtraDistrictMaster>(
+  MAHARASHTRA_36_DISTRICTS.map((d) => [d.district_id, d])
+);
+
+const DISTRICT_BY_LGD = new Map<number, MaharashtraDistrictMaster>(
+  MAHARASHTRA_36_DISTRICTS.map((d) => [d.lgd_district_code, d])
+);
+
+const DISTRICT_ALIAS_INDEX = new Map<string, MaharashtraDistrictMaster>();
+for (const d of MAHARASHTRA_36_DISTRICTS) {
+  const keys = [
+    d.district_id,
+    d.district_name,
+    d.marathi_name,
+    d.former_or_alt_name ?? '',
+    String(d.lgd_district_code),
+    ...d.aliases,
+  ];
+  for (const key of keys) {
+    const norm = key.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (norm && !DISTRICT_ALIAS_INDEX.has(norm)) {
+      DISTRICT_ALIAS_INDEX.set(norm, d);
+    }
+  }
+}
+
+/**
+ * Normalizes any canonical district name, former name (Aurangabad -> Chhatrapati Sambhajinagar,
+ * Ahmednagar -> Ahilyanagar, Osmanabad -> Dharashiv), alternate spelling, Marathi name,
+ * district_id, or LGD code into its official MaharashtraDistrictMaster record.
+ */
+export function normalizeMaharashtraDistrictName(input: string): MaharashtraDistrictMaster | null {
+  if (!input) return null;
+  const cleaned = input
+    .trim()
+    .toLowerCase()
+    .replace(/\bdistrict\b/gi, '')
+    .replace(/\bdist\.?\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return DISTRICT_ALIAS_INDEX.get(cleaned) ?? DISTRICT_BY_ID.get(cleaned) ?? null;
+}
+
+export function getDistrictByLgdCode(code: number): MaharashtraDistrictMaster | null {
+  return DISTRICT_BY_LGD.get(code) ?? null;
+}
+
 export function buildInitialDistrictProgress(
   importedCountsByDistrict: Record<string, number>
 ): DistrictResearchProgress[] {
-  const checkpointDate = '2026-12-12';
-  const checkpointVersion = 'v2.0-all-36-districts-complete';
+  const phaseCheckpointDates: Record<1 | 2 | 3, string> = {
+    1: '2026-02-14',
+    2: '2026-03-08',
+    3: '2026-03-29',
+  };
+  const reconciliationDate = MAHARASHTRA_LGD_LAST_CHECKED;
+  const checkpointVersion = 'v2.1-lgd-reconciled-36-districts';
 
   const completedDistrictMeta: Record<
     string,
@@ -1409,6 +1689,7 @@ export function buildInitialDistrictProgress(
   return MAHARASHTRA_36_DISTRICTS.map((d, idx) => {
     const nextDistrict = MAHARASHTRA_36_DISTRICTS[idx + 1] ?? null;
     const completedMeta = completedDistrictMeta[d.district_id];
+    const phaseDate = phaseCheckpointDates[d.phase];
 
     if (completedMeta) {
       const importedCount = importedCountsByDistrict[d.district_id] ?? 0;
@@ -1419,9 +1700,9 @@ export function buildInitialDistrictProgress(
         sequence_order: d.sequence_order,
         phase: d.phase,
         status: 'completed',
-        started_at: checkpointDate,
-        completed_at: checkpointDate,
-        last_updated_at: checkpointDate,
+        started_at: phaseDate,
+        completed_at: phaseDate,
+        last_updated_at: reconciliationDate,
         sources_consulted: completedMeta.sources_consulted,
         industrial_areas_mapped: d.major_midc_zones,
         total_raw_leads_reviewed:
@@ -1444,7 +1725,7 @@ export function buildInitialDistrictProgress(
       status: 'pending',
       started_at: null,
       completed_at: null,
-      last_updated_at: checkpointDate,
+      last_updated_at: reconciliationDate,
       sources_consulted: [],
       industrial_areas_mapped: d.major_midc_zones,
       total_raw_leads_reviewed: 0,

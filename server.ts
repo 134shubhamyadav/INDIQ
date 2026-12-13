@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -103,11 +104,18 @@ import {
 } from './src/data/batchF_HingoliNandurbarGadchiroliBuldhana.ts';
 import {
   computeMaharashtraOverview,
+  computeMaharashtraQualitySummary,
   exportCompaniesToCsv,
   generateDistrictCompletionReport,
   parseDistrictCsvRows,
   runIdempotentDistrictImport,
 } from './src/lib/districtResearchEngine.ts';
+import { MIDC_INDUSTRIAL_AREAS_REGISTRY } from './src/data/midcIndustrialAreasRegistry.ts';
+import {
+  MAHARASHTRA_UDYAM_AGGREGATES,
+  parseOfficialUdyamCsv,
+} from './src/data/maharashtraUdyamAggregates.ts';
+import { buildCompanyCorrectionAuditSummary } from './src/data/companyCorrectionAuditTrail.ts';
 import {
   compareCatalogParts,
   parseQueryDeterministically,
@@ -122,8 +130,15 @@ import {
   dispatchFreeWebhookAlert,
   findNearbyAlertRecipients,
 } from './src/lib/webhookDispatcher.ts';
+import {
+  matchDraftLineToCatalog,
+  parseMessyInventoryText,
+} from './src/lib/messyInventoryParser.ts';
 import type {
+  ExpressHoldRecord,
+  ExpressHoldStatus,
   ExtractedSpecProfile,
+  MessyInventoryDraftItem,
   PartCategory,
   UrgentWebhookChannel,
 } from './src/types/indiq.ts';
@@ -132,6 +147,7 @@ import type {
   DistrictImportJob,
   DistrictResearchProgress,
   DistrictResearchStatus,
+  DistrictUdyamAggregateRecord,
   DuplicateReviewItem,
   IndustrialCompanyRecord,
   IndustrialVerificationLevel,
@@ -141,27 +157,71 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '6mb' }));
 
-// Simple in-memory rate limiter for /api/* (120 req/min per IP)
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-function apiRateLimit(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const ip = req.ip || 'unknown';
-  const now = Date.now();
-  const bucket = rateBuckets.get(ip);
-  if (!bucket || now > bucket.resetAt) {
-    rateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
-    next();
-    return;
-  }
-  if (bucket.count >= 120) {
-    res.status(429).json({ error: 'Rate limit exceeded. Please wait a minute and retry.' });
-    return;
-  }
-  bucket.count += 1;
+// Baseline HTTP security headers (iframe-safe: omits X-Frame-Options so preview embedding works)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
   next();
+});
+
+// Bounded in-memory rate limiters with automatic expired-entry pruning
+function createRateLimiter(options: { windowMs: number; maxRequests: number; message: string; maxKeys?: number }) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  const maxKeys = options.maxKeys ?? 5000;
+
+  const pruneExpired = (now: number) => {
+    for (const [key, entry] of buckets.entries()) {
+      if (now > entry.resetAt) buckets.delete(key);
+    }
+    if (buckets.size > maxKeys) {
+      const overflow = buckets.size - maxKeys;
+      let removed = 0;
+      for (const key of buckets.keys()) {
+        buckets.delete(key);
+        removed += 1;
+        if (removed >= overflow) break;
+      }
+    }
+  };
+
+  const timer = setInterval(() => pruneExpired(Date.now()), Math.max(60_000, options.windowMs));
+  timer.unref();
+
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const ip = req.ip || 'unknown';
+    const now = Date.now();
+    if (buckets.size > maxKeys) pruneExpired(now);
+    const bucket = buckets.get(ip);
+    if (!bucket || now > bucket.resetAt) {
+      buckets.set(ip, { count: 1, resetAt: now + options.windowMs });
+      next();
+      return;
+    }
+    if (bucket.count >= options.maxRequests) {
+      res.status(429).json({ error: options.message });
+      return;
+    }
+    bucket.count += 1;
+    next();
+  };
 }
+
+const apiRateLimit = createRateLimiter({
+  windowMs: 60_000,
+  maxRequests: 120,
+  message: 'Rate limit exceeded. Please wait a minute and retry.',
+});
+
+const broadcastRateLimit = createRateLimiter({
+  windowMs: 10 * 60_000,
+  maxRequests: 15,
+  message: 'Too many outbound urgent alert broadcasts from this IP. Please wait before retrying.',
+});
 
 app.use('/api', apiRateLimit);
 
@@ -183,8 +243,8 @@ const MatchRequestSchema = z.object({
   query: z.string().max(400).default(''),
   category: z.string().max(80).optional(),
   district: z.string().max(80).optional(),
-  originLat: z.number().min(14).max(24).optional(),
-  originLng: z.number().min(71).max(82).optional(),
+  originLat: z.number().min(-90).max(90).optional(),
+  originLng: z.number().min(-180).max(180).optional(),
   useAiParsing: z.boolean().optional().default(true),
   maxResults: z.number().int().min(1).max(50).optional().default(24),
 });
@@ -758,7 +818,7 @@ const UrgentBroadcastSchema = z.object({
   customWebhookUrl: z.string().max(500).optional(),
 });
 
-app.post('/api/alerts/broadcast', async (req, res) => {
+app.post('/api/alerts/broadcast', broadcastRateLimit, async (req, res) => {
   const parsed = UrgentBroadcastSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Invalid urgent broadcast payload.', details: parsed.error.flatten() });
@@ -927,6 +987,7 @@ let mhImportJobsState: DistrictImportJob[] = [
   INITIAL_THANE_IMPORT_JOB,
   ...INITIAL_DISTRICT_IMPORT_JOBS,
 ];
+let mhUdyamAggregatesState: DistrictUdyamAggregateRecord[] = [...MAHARASHTRA_UDYAM_AGGREGATES];
 
 app.get('/api/maharashtra-db/overview', (_req, res) => {
   const overview = computeMaharashtraOverview(
@@ -948,6 +1009,55 @@ app.get('/api/maharashtra-db/overview', (_req, res) => {
     }),
     importJobs: mhImportJobsState,
     duplicateQueue: mhDuplicatesState,
+  });
+});
+
+app.get('/api/maharashtra-db/quality', (_req, res) => {
+  const quality = computeMaharashtraQualitySummary(
+    mhCompaniesState,
+    mhProgressState,
+    mhDuplicatesState,
+    MIDC_INDUSTRIAL_AREAS_REGISTRY,
+    mhUdyamAggregatesState
+  );
+  const correctionAudit = buildCompanyCorrectionAuditSummary(mhCompaniesState);
+  res.json({
+    quality,
+    correctionAudit,
+  });
+});
+
+app.get('/api/maharashtra-db/midc-registry', (req, res) => {
+  const districtFilter = String(req.query.district_id || '').trim();
+  const classificationFilter = String(req.query.classification || '').trim();
+
+  const filtered = MIDC_INDUSTRIAL_AREAS_REGISTRY.filter((area) => {
+    if (districtFilter && area.district_id !== districtFilter) return false;
+    if (classificationFilter && area.area_classification !== classificationFilter) return false;
+    return true;
+  });
+
+  res.json({
+    total: filtered.length,
+    totalRegistryCount: MIDC_INDUSTRIAL_AREAS_REGISTRY.length,
+    districtsCovered: new Set(MIDC_INDUSTRIAL_AREAS_REGISTRY.map((a) => a.district_id)).size,
+    verifiedOfficialIdCount: filtered.filter((a) => a.midc_area_id !== null).length,
+    verifiedCoordinatesCount: filtered.filter((a) => a.coordinates !== null).length,
+    areas: filtered,
+  });
+});
+
+app.get('/api/maharashtra-db/udyam-aggregates', (_req, res) => {
+  const importedCount = mhUdyamAggregatesState.filter(
+    (u) => u.data_status === 'official_ogd_imported'
+  ).length;
+  res.json({
+    totalDistricts: mhUdyamAggregatesState.length,
+    importedCount,
+    pendingCount: mhUdyamAggregatesState.length - importedCount,
+    sourceUrl: 'https://data.gov.in/catalog/udyam-registration-msme-registration',
+    license: 'Government Open Data License - India (GODL-India)',
+    aggregates: mhUdyamAggregatesState,
   });
 });
 
@@ -1076,6 +1186,7 @@ async function requireAdminAuth(
       res.status(403).json({ error: 'Admin privileges required for district database governance actions.' });
       return;
     }
+    res.locals.adminEmail = email;
     next();
   } catch {
     res.status(503).json({ error: 'Authentication verification service temporarily unavailable.' });
@@ -1142,12 +1253,13 @@ app.post('/api/maharashtra-db/import-csv', requireAdminAuth, (req, res) => {
     return;
   }
 
+  const verifiedActor = String(res.locals.adminEmail || triggeredBy);
   const outcome = runIdempotentDistrictImport({
     districtId,
     candidates: rows,
     existingCompanies: mhCompaniesState,
     existingDuplicates: mhDuplicatesState,
-    triggeredBy,
+    triggeredBy: verifiedActor,
     sourceLabel,
   });
 
@@ -1207,7 +1319,7 @@ app.post('/api/maharashtra-db/duplicates/:itemId/resolve', requireAdminAuth, (re
     ...mhDuplicatesState[idx],
     status: parsed.data.status,
     review_notes: parsed.data.reviewNotes || mhDuplicatesState[idx].review_notes,
-    reviewed_by: parsed.data.reviewedBy,
+    reviewed_by: String(res.locals.adminEmail || parsed.data.reviewedBy),
     reviewed_at: new Date().toISOString(),
   };
 
@@ -1244,6 +1356,476 @@ app.post('/api/maharashtra-db/companies/:companyId/reverify', requireAdminAuth, 
   };
 
   res.json({ company: mhCompaniesState[idx] });
+});
+
+const UdyamCsvImportSchema = z.object({
+  csvText: z.string().min(20).max(500_000),
+  reportingPeriod: z.string().min(4).max(60).default('Official OGD Import'),
+});
+
+app.post('/api/maharashtra-db/udyam-aggregates/import-csv', requireAdminAuth, (req, res) => {
+  const parsed = UdyamCsvImportSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid Udyam OGD CSV import payload.' });
+    return;
+  }
+
+  const { updatedRecords, unmatchedRows } = parseOfficialUdyamCsv(
+    parsed.data.csvText,
+    parsed.data.reportingPeriod
+  );
+  if (updatedRecords.length === 0) {
+    res.status(400).json({
+      error: unmatchedRows[0] ?? 'No Maharashtra districts matched in the uploaded Udyam CSV.',
+      warnings: unmatchedRows,
+    });
+    return;
+  }
+
+  const updatesById = new Map<string, DistrictUdyamAggregateRecord>(
+    updatedRecords.map((r) => [r.district_id, r])
+  );
+  mhUdyamAggregatesState = mhUdyamAggregatesState.map(
+    (existing) => updatesById.get(existing.district_id) ?? existing
+  );
+
+  res.json({
+    importedDistricts: updatedRecords.length,
+    warnings: unmatchedRows,
+    aggregates: mhUdyamAggregatesState,
+  });
+});
+
+// ==================== MESSY REGISTER / PHOTO / WHATSAPP INVENTORY PARSER ====================
+
+const MessyInventoryParseSchema = z.object({
+  rawText: z.string().max(40_000).optional(),
+  imageBase64: z.string().max(7_000_000).optional(),
+  imageMimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']).optional(),
+  defaultDistrict: z.string().max(80).optional(),
+  defaultArea: z.string().max(140).optional(),
+});
+
+app.post('/api/inventory/parse-messy', async (req, res) => {
+  const parsed = MessyInventoryParseSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid messy stock register payload.' });
+    return;
+  }
+
+  const { rawText, imageBase64, imageMimeType } = parsed.data;
+  const trimmedText = (rawText ?? '').trim();
+
+  if (!trimmedText && !imageBase64) {
+    res.status(400).json({
+      error: 'Paste messy stock register text/WhatsApp/Excel rows or upload a photo of a paper stock sheet.',
+    });
+    return;
+  }
+
+  // Image OCR path requires server-side Gemini 4 Hydrogen multimodal model — never fabricate OCR lines
+  if (imageBase64 && !trimmedText && !ai) {
+    res.status(400).json({
+      error:
+        'Photo OCR of handwritten/printed stock registers requires server-side GEMINI_API_KEY. Paste text, WhatsApp list, or spreadsheet rows to parse offline immediately.',
+    });
+    return;
+  }
+
+  if (imageBase64 && ai) {
+    try {
+      const cleanBase64 = imageBase64.replace(/^data:image\/[a-z+]+;base64,/i, '').trim();
+      const buf = Buffer.from(cleanBase64, 'base64');
+      if (buf.byteLength > 4.5 * 1024 * 1024) {
+        res.status(413).json({ error: 'Register photo exceeds 4.5 MB limit. Compress or crop the image and retry.' });
+        return;
+      }
+
+      const ocrPrompt = `You are digitizing a real Indian industrial storekeeper's spare-parts stock register, shelf photo, or handwritten notebook from a Maharashtra MIDC / MIHAN factory or repair shop.
+Extract EVERY legible spare-part line item with its raw text, description/part code, quantity (integer, default 1 if unreadable), unit price in INR (0 if not written), rack/bin/shelf code (empty if not written), and whether it looks like unused surplus/overstock.
+Never invent lines that are not visible in the image.`;
+
+      const parts: Array<{ inlineData: { mimeType: string; data: string } } | { text: string }> = [
+        {
+          inlineData: {
+            mimeType: imageMimeType ?? 'image/jpeg',
+            data: cleanBase64,
+          },
+        },
+        {
+          text: trimmedText
+            ? `${ocrPrompt}\n\nAdditional storekeeper context:\n${trimmedText}`
+            : ocrPrompt,
+        },
+      ];
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: { parts },
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              items: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    rawLine: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                    quantity: { type: Type.INTEGER },
+                    unitPriceInr: { type: Type.NUMBER },
+                    shelfLocation: { type: Type.STRING },
+                    isSurplus: { type: Type.BOOLEAN },
+                  },
+                },
+              },
+              notes: { type: Type.STRING },
+            },
+          },
+        },
+      });
+
+      const rawJson = (response.text ?? '').trim();
+      if (rawJson) {
+        const extracted = JSON.parse(rawJson) as {
+          items?: Array<{
+            rawLine?: string;
+            description?: string;
+            quantity?: number;
+            unitPriceInr?: number;
+            shelfLocation?: string;
+            isSurplus?: boolean;
+          }>;
+          notes?: string;
+        };
+
+        const drafts: MessyInventoryDraftItem[] = (extracted.items ?? [])
+          .slice(0, 40)
+          .map((row, idx) =>
+            matchDraftLineToCatalog(row.rawLine || row.description || 'Unknown item', INITIAL_CATALOG_PARTS, idx, {
+              description: row.description || row.rawLine,
+              quantity: row.quantity && row.quantity > 0 ? Math.round(row.quantity) : undefined,
+              unitPriceInr: row.unitPriceInr && row.unitPriceInr > 0 ? Math.round(row.unitPriceInr) : null,
+              shelfLocation: row.shelfLocation || '',
+              isSurplus: typeof row.isSurplus === 'boolean' ? row.isSurplus : undefined,
+            })
+          );
+
+        res.json({
+          items: drafts,
+          skippedLines: 0,
+          method: 'gemini-multimodal-ocr',
+          summary:
+            extracted.notes ||
+            `Extracted ${drafts.length} spare-part line(s) from uploaded register image using Gemini 4 Hydrogen.`,
+        });
+        return;
+      }
+    } catch (err) {
+      console.error('Gemini messy register OCR failed:', err);
+      if (!trimmedText) {
+        res.status(502).json({
+          error:
+            'Could not read the uploaded register photo cleanly. Try a sharper photo or paste the text directly.',
+        });
+        return;
+      }
+    }
+  }
+
+  // Deterministic messy text / WhatsApp / rough spreadsheet parser (always works offline)
+  const localParsed = parseMessyInventoryText(trimmedText, INITIAL_CATALOG_PARTS);
+
+  // Optional Gemini text normalization if local confidence is low or user pasted unstructured prose
+  if (ai && localParsed.items.length === 0 && trimmedText.length >= 10) {
+    try {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `Parse this unstructured factory storekeeper message into spare-part inventory lines:\n${trimmedText}`,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              items: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    rawLine: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                    quantity: { type: Type.INTEGER },
+                    unitPriceInr: { type: Type.NUMBER },
+                    shelfLocation: { type: Type.STRING },
+                    isSurplus: { type: Type.BOOLEAN },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      const rawJson = (response.text ?? '').trim();
+      if (rawJson) {
+        const extracted = JSON.parse(rawJson) as {
+          items?: Array<{
+            rawLine?: string;
+            description?: string;
+            quantity?: number;
+            unitPriceInr?: number;
+            shelfLocation?: string;
+            isSurplus?: boolean;
+          }>;
+        };
+        const drafts = (extracted.items ?? []).slice(0, 40).map((row, idx) =>
+          matchDraftLineToCatalog(row.rawLine || row.description || '', INITIAL_CATALOG_PARTS, idx, {
+            description: row.description,
+            quantity: row.quantity,
+            unitPriceInr: row.unitPriceInr && row.unitPriceInr > 0 ? row.unitPriceInr : null,
+            shelfLocation: row.shelfLocation,
+            isSurplus: row.isSurplus,
+          })
+        );
+        res.json({
+          items: drafts,
+          skippedLines: 0,
+          method: 'gemini-text-parser',
+          summary: `Parsed ${drafts.length} spare-part line(s) from unstructured message.`,
+        });
+        return;
+      }
+    } catch (err) {
+      console.warn('Gemini messy text parser fallback:', err);
+    }
+  }
+
+  res.json({
+    items: localParsed.items,
+    skippedLines: localParsed.skippedLines,
+    method: 'deterministic-local',
+    summary: `Parsed ${localParsed.items.length} spare-part line(s) deterministically (${localParsed.skippedLines} header/note line(s) skipped).`,
+  });
+});
+
+// ==================== EXPRESS LINE-DOWN HOLD & GATE-PASS PICKUP API ====================
+
+const INITIAL_DEMO_EXPRESS_HOLDS: ExpressHoldRecord[] = [
+  {
+    id: 'hold-demo-mihan-01',
+    holdCode: 'HLD-MHN-7390',
+    pickupOtp: 'INDQ-7390',
+    partId: 'part-hyd-4we6d-24v',
+    partSku: 'INDQ-HYD-4WE6D-24V',
+    partName: 'Hydraulic Directional Solenoid Valve 4WE6 D6X/EG24N9K4',
+    quantity: 1,
+    unitPriceInr: 7250,
+    totalPriceInr: 7250,
+    supplierId: 'sup-demo-hingna-rep-02',
+    supplierName: 'Hingna Hydraulic Valve & Seal Repair Bay [DEMO Repair Shop]',
+    supplierType: 'repair_shop',
+    supplierArea: 'Hingna MIDC Industrial Estate',
+    supplierDistrict: 'Nagpur',
+    distanceKm: 5.4,
+    requesterOrg: 'MIHAN Aero-Tooling & CNC Assembly Unit [DEMO]',
+    requesterContact: '+91-00000-00204 (Demo Maintenance)',
+    machineLineNote: '250T Hydraulic press directional spool coil open-circuit',
+    pickupMode: 'self_pickup_runner',
+    pickupEtaMinutes: 40,
+    hourlyDowntimeCostInr: 15000,
+    baselineCourierHours: 18,
+    estimatedDowntimeSavedInr: 260000,
+    status: 'confirmed_held',
+    expiresAt: new Date(Date.now() + 100 * 60_000).toISOString(),
+    createdAt: new Date(Date.now() - 20 * 60_000).toISOString(),
+    updatedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+    isDemo: true,
+  },
+  {
+    id: 'hold-demo-bhosari-02',
+    holdCode: 'HLD-BHS-4812',
+    pickupOtp: 'INDQ-4812',
+    partId: 'part-brg-6205-2rs',
+    partSku: 'INDQ-BRG-6205-2RS',
+    partName: 'Deep Groove Ball Bearing 6205-2RSH',
+    quantity: 4,
+    unitPriceInr: 365,
+    totalPriceInr: 1460,
+    supplierId: 'sup-demo-bhosari-rep-01',
+    supplierName: 'Bhosari Spindle, Bearing & Gearbox Repair Works [DEMO Repair Shop]',
+    supplierType: 'repair_shop',
+    supplierArea: 'Pimpri-Chinchwad / Bhosari MIDC',
+    supplierDistrict: 'Pune',
+    distanceKm: 2.8,
+    requesterOrg: 'Precision Auto Stamping Unit, Bhosari Sector 7 [DEMO]',
+    requesterContact: '+91-00000-00101 (Demo Maintenance)',
+    machineLineNote: 'CNC VMC-04 main spindle bearing seized during shift 2',
+    pickupMode: 'self_pickup_runner',
+    pickupEtaMinutes: 35,
+    hourlyDowntimeCostInr: 18000,
+    baselineCourierHours: 18,
+    estimatedDowntimeSavedInr: 313500,
+    status: 'runner_dispatched',
+    expiresAt: new Date(Date.now() + 90 * 60_000).toISOString(),
+    createdAt: new Date(Date.now() - 30 * 60_000).toISOString(),
+    updatedAt: new Date(Date.now() - 8 * 60_000).toISOString(),
+    isDemo: true,
+  },
+];
+
+let expressHoldsState: ExpressHoldRecord[] = [...INITIAL_DEMO_EXPRESS_HOLDS];
+
+const CreateExpressHoldSchema = z.object({
+  partId: z.string().min(2).max(128),
+  partSku: z.string().min(2).max(80),
+  partName: z.string().min(2).max(200),
+  quantity: z.number().int().min(1).max(1000),
+  unitPriceInr: z.number().min(0).max(50_000_000),
+  supplierId: z.string().min(2).max(128),
+  supplierName: z.string().min(2).max(200),
+  supplierType: z
+    .enum(['industrial_supplier', 'authorized_dealer', 'participating_factory', 'repair_shop'])
+    .default('industrial_supplier'),
+  supplierArea: z.string().min(2).max(160),
+  supplierDistrict: z.string().min(2).max(80),
+  distanceKm: z.number().min(0).max(2000).nullable().optional(),
+  requesterOrg: z.string().min(2).max(180),
+  requesterContact: z.string().min(3).max(80).default('Plant Maintenance Desk'),
+  machineLineNote: z.string().max(400).default('Production line stoppage — express gate pickup'),
+  pickupMode: z.enum(['self_pickup_runner', 'local_tempo_porter']).default('self_pickup_runner'),
+  hourlyDowntimeCostInr: z.number().min(500).max(5_000_000).default(15000),
+  baselineCourierHours: z.number().min(4).max(168).default(18),
+});
+
+const PatchExpressHoldSchema = z.object({
+  status: z.enum([
+    'requested',
+    'confirmed_held',
+    'runner_dispatched',
+    'picked_up_line_restored',
+    'cancelled',
+  ]),
+  pickupOtp: z.string().max(24).optional(),
+});
+
+app.get('/api/express-holds', (req, res) => {
+  const district = String(req.query.district || '').trim();
+  const list = district
+    ? expressHoldsState.filter((h) => h.supplierDistrict.toLowerCase() === district.toLowerCase())
+    : expressHoldsState;
+  res.json({ holds: list });
+});
+
+app.post('/api/express-holds', (req, res) => {
+  const parsed = CreateExpressHoldSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid Express Line-Down Hold payload.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const d = parsed.data;
+  const otpNum = String(crypto.randomInt(1000, 10000));
+  const districtPrefix = d.supplierDistrict.slice(0, 3).toUpperCase().replace(/[^A-Z]/g, 'X');
+  const baseEta = d.pickupMode === 'self_pickup_runner' ? 30 : 48;
+  const distMins = d.distanceKm !== null && d.distanceKm !== undefined ? Math.round(d.distanceKm * 2.8) : 12;
+  const pickupEtaMinutes = Math.min(180, Math.max(15, baseEta + distMins));
+  const savedHours = Math.max(1, d.baselineCourierHours - pickupEtaMinutes / 60);
+  const estimatedDowntimeSavedInr = Math.round(d.hourlyDowntimeCostInr * savedHours);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 2 * 60 * 60_000).toISOString();
+
+  const record: ExpressHoldRecord = {
+    id: `hold-${Date.now()}-${otpNum}`,
+    holdCode: `HLD-${districtPrefix}-${otpNum}`,
+    pickupOtp: `INDQ-${otpNum}`,
+    partId: d.partId,
+    partSku: d.partSku,
+    partName: d.partName,
+    quantity: d.quantity,
+    unitPriceInr: Math.round(d.unitPriceInr),
+    totalPriceInr: Math.round(d.unitPriceInr * d.quantity),
+    supplierId: d.supplierId,
+    supplierName: d.supplierName,
+    supplierType: d.supplierType,
+    supplierArea: d.supplierArea,
+    supplierDistrict: d.supplierDistrict,
+    distanceKm: d.distanceKm ?? null,
+    requesterOrg: d.requesterOrg,
+    requesterContact: d.requesterContact,
+    machineLineNote: d.machineLineNote,
+    pickupMode: d.pickupMode,
+    pickupEtaMinutes,
+    hourlyDowntimeCostInr: Math.round(d.hourlyDowntimeCostInr),
+    baselineCourierHours: d.baselineCourierHours,
+    estimatedDowntimeSavedInr,
+    status: 'requested',
+    expiresAt,
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+    isDemo: false,
+  };
+
+  expressHoldsState = [record, ...expressHoldsState].slice(0, 40);
+  res.status(201).json({ hold: record });
+});
+
+const ALLOWED_EXPRESS_HOLD_TRANSITIONS: Record<ExpressHoldStatus, ExpressHoldStatus[]> = {
+  requested: ['confirmed_held', 'cancelled'],
+  confirmed_held: ['runner_dispatched', 'cancelled'],
+  runner_dispatched: ['picked_up_line_restored', 'cancelled'],
+  picked_up_line_restored: [],
+  cancelled: [],
+};
+
+function safeOtpMatch(provided: string, expected: string): boolean {
+  const a = Buffer.from(provided.trim().toUpperCase(), 'utf8');
+  const b = Buffer.from(expected.trim().toUpperCase(), 'utf8');
+  if (a.length !== b.length || a.length === 0) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+app.patch('/api/express-holds/:holdId', (req, res) => {
+  const holdId = String(req.params.holdId || '').trim();
+  const parsed = PatchExpressHoldSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid Express Hold status transition payload.' });
+    return;
+  }
+
+  const idx = expressHoldsState.findIndex((h) => h.id === holdId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Express hold record not found.' });
+    return;
+  }
+
+  const existing = expressHoldsState[idx];
+  const nextStatus = parsed.data.status as ExpressHoldStatus;
+  const allowedNext = ALLOWED_EXPRESS_HOLD_TRANSITIONS[existing.status] ?? [];
+  if (!allowedNext.includes(nextStatus)) {
+    res.status(409).json({
+      error: `Invalid hold transition from "${existing.status}" to "${nextStatus}".`,
+    });
+    return;
+  }
+
+  if (nextStatus === 'picked_up_line_restored') {
+    const providedOtp = parsed.data.pickupOtp ?? '';
+    if (!providedOtp.trim() || !safeOtpMatch(providedOtp, existing.pickupOtp)) {
+      res.status(400).json({
+        error: 'Valid Gate-Pass Pickup OTP is required to confirm handover and line restoration.',
+      });
+      return;
+    }
+  }
+
+  expressHoldsState[idx] = {
+    ...existing,
+    status: nextStatus,
+    updatedAt: new Date().toISOString(),
+  };
+
+  res.json({ hold: expressHoldsState[idx] });
 });
 
 async function startServer() {

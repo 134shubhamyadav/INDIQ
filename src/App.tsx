@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowLeft,
@@ -6,6 +6,7 @@ import {
   Bell,
   BellRing,
   Bookmark,
+  Box,
   Building2,
   ClipboardCheck,
   Command,
@@ -16,6 +17,7 @@ import {
   FileText,
   Layers,
   LayoutDashboard,
+  Loader2,
   LogIn,
   LogOut,
   Map as MapIcon,
@@ -30,50 +32,106 @@ import {
   Sun,
   Truck,
   X,
+  Zap,
 } from 'lucide-react';
-import { AboutProvenanceView } from './components/AboutProvenanceView';
 import { CreateRfqModal, PartDetailModal, SurplusRequestModal } from './components/ActionModals';
-import { AdminDashboard, type AdminTab } from './components/AdminDashboard';
-import { AuthOnboardingView } from './components/AuthOnboardingView';
-import { BuyerDashboard, type BuyerTab } from './components/BuyerDashboard';
+import type { AdminTab } from './components/AdminDashboard';
+import type { BuyerTab } from './components/BuyerDashboard';
 import { CommandPaletteModal, type CommandView } from './components/CommandPaletteModal';
-import { DistrictIntelligenceDashboard } from './components/DistrictIntelligenceDashboard';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { IndustrialBoardView } from './components/IndustrialBoardView';
-import { PartDiscoveryView } from './components/PartDiscoveryView';
+import { ExpressHoldModal } from './components/ExpressHoldModal';
 import { PublicLanding } from './components/PublicLanding';
-import { SpecParserView } from './components/SpecParserView';
-import { SupplierDashboard, type SupplierTab } from './components/SupplierDashboard';
-import { SupplierDirectoryView } from './components/SupplierDirectoryView';
-import { TechnicalCompareView } from './components/TechnicalCompareView';
-import { UrgentAlertCenter } from './components/UrgentAlertCenter';
+import type { SupplierTab } from './components/SupplierDashboard';
 import { Button, NavigationItem } from './components/ui/IndiqPrimitives';
 import { IndiqProvider, useIndiq } from './context/IndiqContext';
-import type { CatalogPart, NearbySupplierOffer } from './types/indiq';
+import { LocationProvider } from './context/LocationContext';
+import type { CatalogPart, NearbySupplierOffer, PlantDepartment } from './types/indiq';
+
+const AboutProvenanceView = lazy(() =>
+  import('./components/AboutProvenanceView').then((m) => ({ default: m.AboutProvenanceView }))
+);
+const AdminDashboard = lazy(() =>
+  import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
+const AuthOnboardingView = lazy(() =>
+  import('./components/AuthOnboardingView').then((m) => ({ default: m.AuthOnboardingView }))
+);
+const BuyerDashboard = lazy(() =>
+  import('./components/BuyerDashboard').then((m) => ({ default: m.BuyerDashboard }))
+);
+const Catalog3DExplorerView = lazy(() =>
+  import('./components/Catalog3DExplorerView').then((m) => ({ default: m.Catalog3DExplorerView }))
+);
+const ClusterPilotHubView = lazy(() =>
+  import('./components/ClusterPilotHubView').then((m) => ({ default: m.ClusterPilotHubView }))
+);
+const DistrictIntelligenceDashboard = lazy(() =>
+  import('./components/DistrictIntelligenceDashboard').then((m) => ({
+    default: m.DistrictIntelligenceDashboard,
+  }))
+);
+const IndustrialBoardView = lazy(() =>
+  import('./components/IndustrialBoardView').then((m) => ({ default: m.IndustrialBoardView }))
+);
+const PartDiscoveryView = lazy(() =>
+  import('./components/PartDiscoveryView').then((m) => ({ default: m.PartDiscoveryView }))
+);
+const SpecParserView = lazy(() =>
+  import('./components/SpecParserView').then((m) => ({ default: m.SpecParserView }))
+);
+const SupplierDashboard = lazy(() =>
+  import('./components/SupplierDashboard').then((m) => ({ default: m.SupplierDashboard }))
+);
+const SupplierDirectoryView = lazy(() =>
+  import('./components/SupplierDirectoryView').then((m) => ({ default: m.SupplierDirectoryView }))
+);
+const TechnicalCompareView = lazy(() =>
+  import('./components/TechnicalCompareView').then((m) => ({ default: m.TechnicalCompareView }))
+);
+const UrgentAlertCenter = lazy(() =>
+  import('./components/UrgentAlertCenter').then((m) => ({ default: m.UrgentAlertCenter }))
+);
+
+function ViewLoadingFallback() {
+  return (
+    <div className="max-w-7xl mx-auto px-6 lg:px-8 py-20 flex flex-col items-center justify-center gap-3 text-zinc-500 dark:text-[#A1A1AA]">
+      <Loader2 className="w-6 h-6 animate-spin text-[#09090B] dark:text-[#B8F34A]" />
+      <span className="font-mono text-xs uppercase tracking-wider">Loading workspace view...</span>
+    </div>
+  );
+}
 
 type AppView = CommandView;
 
-const DISCOVER_NAV: Array<{
+const LINE_DOWN_NAV: Array<{
   id: AppView;
   label: string;
   meta?: string;
   icon: typeof Search;
 }> = [
-  { id: 'discover', label: 'Spare Part Search', icon: Search },
-  { id: 'districts', label: 'District Intelligence', meta: '36', icon: Database },
-  { id: 'suppliers', label: 'Supplier Directory', icon: Compass },
-  { id: 'parser', label: 'AI Spec Parser', icon: FileSearch },
-  { id: 'compare', label: 'Part Comparison', icon: Scale },
-  { id: 'surplus', label: 'Surplus Marketplace', icon: Factory },
-  { id: 'board', label: 'Executive Board', icon: LayoutDashboard },
+  { id: 'discover', label: 'Find Spares', icon: Search },
+  { id: 'pilot', label: 'Nearby Emergency Hub', icon: Zap },
+  { id: 'alerts', label: 'Urgent Alerts', icon: BellRing },
+];
+
+const INTELLIGENCE_NAV: Array<{
+  id: AppView;
+  label: string;
+  meta?: string;
+  icon: typeof Search;
+}> = [
+  { id: 'suppliers', label: 'Nearby Map', icon: Compass },
+  { id: 'parser', label: 'Spec Finder', icon: FileSearch },
+  { id: 'compare', label: 'Compare Parts', icon: Scale },
+  { id: 'catalog3d', label: '3D Assemblies', icon: Box },
 ];
 
 const PUBLIC_TOP_LINKS: Array<{ id: AppView; label: string }> = [
-  { id: 'discover', label: 'Discover Parts' },
-  { id: 'districts', label: '36-District DB' },
-  { id: 'suppliers', label: 'Supplier Map' },
-  { id: 'parser', label: 'Spec Parser' },
-  { id: 'surplus', label: 'Surplus' },
+  { id: 'discover', label: 'Find Spares' },
+  { id: 'pilot', label: 'Nearby Hub' },
+  { id: 'suppliers', label: 'Nearby Map' },
+  { id: 'parser', label: 'Spec Finder' },
+  { id: 'catalog3d', label: '3D Parts' },
 ];
 
 function IndiqShell() {
@@ -96,7 +154,8 @@ function IndiqShell() {
   const [view, setView] = useState<AppView>('landing');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchDistrict, setSearchDistrict] = useState('All');
-  const [focusedDistrictId, setFocusedDistrictId] = useState<string>('mh-pune');
+  const [searchDepartment, setSearchDepartment] = useState<PlantDepartment | 'All'>('All');
+  const [focusedDistrictId, setFocusedDistrictId] = useState<string>('mh-nagpur');
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
 
@@ -113,6 +172,12 @@ function IndiqShell() {
     part: CatalogPart;
     offer: NearbySupplierOffer;
   } | null>(null);
+  const [expressHoldTarget, setExpressHoldTarget] = useState<{
+    part: CatalogPart;
+    offer: NearbySupplierOffer;
+    hourlyDowntimeInr?: number;
+  } | null>(null);
+  const [expressHoldRefreshKey, setExpressHoldRefreshKey] = useState(0);
 
   // Enforce RBAC if a non-admin session lands on admin role
   useEffect(() => {
@@ -154,6 +219,14 @@ function IndiqShell() {
   const handleHeroSearch = (q: string, dist?: string) => {
     setSearchQuery(q);
     setSearchDistrict(dist ?? 'All');
+    setSearchDepartment('All');
+    navigate('discover');
+  };
+
+  const handleSelectDepartment = (dept: PlantDepartment | 'All') => {
+    setSearchDepartment(dept);
+    setSearchQuery('');
+    setSearchDistrict('All');
     navigate('discover');
   };
 
@@ -250,14 +323,14 @@ function IndiqShell() {
         </button>
       </div>
 
-      {/* Three Experience Groups: DISCOVER · OPERATE · GOVERN (Admin-only) */}
-      <nav aria-label="INDIQ application navigation" className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-        {/* GROUP 1: DISCOVER */}
+      {/* Focused Navigation Groups */}
+      <nav aria-label="INDIQ application navigation" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        {/* GROUP 1: EMERGENCY & SPARES */}
         <div className="space-y-1">
           <div className="px-3 pb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-400 dark:text-zinc-500">
-            DISCOVER
+            SPARE PARTS
           </div>
-          {DISCOVER_NAV.map((item) => (
+          {LINE_DOWN_NAV.map((item) => (
             <NavigationItem
               key={item.id}
               icon={item.icon}
@@ -269,34 +342,39 @@ function IndiqShell() {
           ))}
         </div>
 
-        {/* GROUP 2: OPERATE */}
+        {/* GROUP 2: TOOLS */}
         <div className="space-y-1">
           <div className="px-3 pb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-400 dark:text-zinc-500">
-            OPERATE
+            TOOLS
+          </div>
+          {INTELLIGENCE_NAV.map((item) => (
+            <NavigationItem
+              key={item.id}
+              icon={item.icon}
+              label={item.label}
+              meta={item.meta}
+              active={view === item.id}
+              onClick={() => navigate(item.id)}
+            />
+          ))}
+        </div>
+
+        {/* GROUP 3: MY WORKSPACE */}
+        <div className="space-y-1">
+          <div className="px-3 pb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-400 dark:text-zinc-500">
+            MY WORKSPACE
           </div>
           <NavigationItem
             icon={FileText}
-            label="Buyer Workspace"
+            label="Buyer Orders & RFQs"
             active={view === 'workspace' && activeRole === 'buyer'}
             onClick={() => openOperateWorkspace('buyer')}
           />
           <NavigationItem
             icon={Package}
-            label="Supplier Workspace"
+            label="Seller Stock & Quotes"
             active={view === 'workspace' && activeRole === 'supplier'}
             onClick={() => openOperateWorkspace('supplier')}
-          />
-          <NavigationItem
-            icon={BellRing}
-            label="Urgent Alerts"
-            active={view === 'alerts'}
-            onClick={() => navigate('alerts')}
-          />
-          <NavigationItem
-            icon={ShieldCheck}
-            label="Data Provenance"
-            active={view === 'about'}
-            onClick={() => navigate('about')}
           />
 
           {/* Contextual Buyer/Supplier Sub-Navigation */}
@@ -355,12 +433,12 @@ function IndiqShell() {
           )}
         </div>
 
-        {/* GROUP 3: GOVERN — Strictly rendered ONLY for authenticated Admin accounts */}
+        {/* GROUP 4: ADMIN — Strictly rendered ONLY for authenticated Admin accounts */}
         {isAdmin && (
           <div className="space-y-1 pt-2 border-t border-[#09090B]/10 dark:border-[#F4F4F2]/10">
             <div className="px-3 pb-1 flex items-center justify-between font-mono text-[10px] font-semibold tracking-wider text-zinc-400 dark:text-zinc-500">
-              <span>GOVERN</span>
-              <span className="text-[#4D7C0F] dark:text-[#B8F34A]">ADMIN</span>
+              <span>ADMIN</span>
+              <span className="text-[#4D7C0F] dark:text-[#B8F34A]">GOVERN</span>
             </div>
             {governItems.map((item) => (
               <NavigationItem
@@ -371,6 +449,18 @@ function IndiqShell() {
                 onClick={() => openGovernanceTab(item.id)}
               />
             ))}
+            <NavigationItem
+              icon={Database}
+              label="District Registry"
+              active={view === 'districts'}
+              onClick={() => navigate('districts')}
+            />
+            <NavigationItem
+              icon={ShieldCheck}
+              label="Data Provenance"
+              active={view === 'about'}
+              onClick={() => navigate('about')}
+            />
           </div>
         )}
       </nav>
@@ -494,6 +584,7 @@ function IndiqShell() {
         <main className="flex-1 min-w-0">
           <PublicLanding
             onSearch={handleHeroSearch}
+            onSelectDepartment={handleSelectDepartment}
             onNavigate={(v) => navigate(v)}
             onOpenDistrict={handleOpenDistrict}
             onOpenCommandPalette={() => setCommandOpen(true)}
@@ -521,6 +612,7 @@ function IndiqShell() {
             onClose={() => setInspectPart(null)}
             onOpenRfq={(p) => setRfqPart(p)}
             onOpenSurplusRequest={(part, offer) => setSurplusTarget({ part, offer })}
+            onOpenExpressHold={(part, offer) => setExpressHoldTarget({ part, offer })}
           />
         )}
 
@@ -537,6 +629,16 @@ function IndiqShell() {
             part={surplusTarget.part}
             offer={surplusTarget.offer}
             onClose={() => setSurplusTarget(null)}
+          />
+        )}
+
+        {expressHoldTarget && (
+          <ExpressHoldModal
+            part={expressHoldTarget.part}
+            offer={expressHoldTarget.offer}
+            defaultHourlyDowntimeInr={expressHoldTarget.hourlyDowntimeInr}
+            onClose={() => setExpressHoldTarget(null)}
+            onHoldCreated={() => setExpressHoldRefreshKey((k) => k + 1)}
           />
         )}
 
@@ -623,7 +725,7 @@ function IndiqShell() {
             >
               <span className="inline-flex items-center gap-2 text-xs text-zinc-500 dark:text-[#A1A1AA] truncate">
                 <Search className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Search parts, 36 districts, or commands...</span>
+                <span className="truncate">Search parts, dome valves, bearings, or specs...</span>
               </span>
               <span className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-[#09090B]/12 dark:border-[#F4F4F2]/14 font-mono text-[10px] text-zinc-500 dark:text-[#A1A1AA] shrink-0">
                 <Command className="w-2.5 h-2.5" />K
@@ -676,14 +778,28 @@ function IndiqShell() {
 
         {/* Active Viewport Content */}
         <main className="flex-1 min-w-0 pb-12">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={view}
-              initial={prefersReduced ? false : { opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={prefersReduced ? undefined : { opacity: 0 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            >
+          <Suspense fallback={<ViewLoadingFallback />}>
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={view}
+                initial={prefersReduced ? false : { opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={prefersReduced ? undefined : { opacity: 0 }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              >
+              {view === 'pilot' && (
+                <ClusterPilotHubView
+                  onOpenExpressHold={(part, offer, hourlyDowntimeInr) =>
+                    setExpressHoldTarget({ part, offer, hourlyDowntimeInr })
+                  }
+                  onInspectPart={(p) => setInspectPart(p)}
+                  onOpenUrgentBroadcast={() => navigate('alerts')}
+                  onNavigateDirectory={() => navigate('suppliers')}
+                  onNavigateMaharashtraDb={() => navigate('districts')}
+                  expressHoldRefreshKey={expressHoldRefreshKey}
+                />
+              )}
+
               {view === 'board' && (
                 <IndustrialBoardView
                   onNavigate={(v) => navigate(v)}
@@ -695,12 +811,22 @@ function IndiqShell() {
               {view === 'discover' && (
                 <PartDiscoveryView
                   initialQuery={searchQuery}
+                  initialDepartment={searchDepartment}
                   initialDistrict={searchDistrict}
                   surplusOnlyDefault={false}
                   onInspectPart={(p) => setInspectPart(p)}
                   onOpenRfq={(p) => setRfqPart(p)}
                   onOpenSurplusRequest={(part, offer) => setSurplusTarget({ part, offer })}
+                  onOpenExpressHold={(part, offer) => setExpressHoldTarget({ part, offer })}
                   onOpenCompare={() => navigate('compare')}
+                />
+              )}
+
+              {view === 'catalog3d' && (
+                <Catalog3DExplorerView
+                  onInspectPart={(p) => setInspectPart(p)}
+                  onOpenRfq={(p) => setRfqPart(p)}
+                  onOpenSearch={(q) => handleHeroSearch(q, 'All')}
                 />
               )}
 
@@ -728,6 +854,7 @@ function IndiqShell() {
                   onInspectPart={(p) => setInspectPart(p)}
                   onOpenRfq={(p) => setRfqPart(p)}
                   onOpenSurplusRequest={(part, offer) => setSurplusTarget({ part, offer })}
+                  onOpenExpressHold={(part, offer) => setExpressHoldTarget({ part, offer })}
                   onOpenCompare={() => navigate('compare')}
                 />
               )}
@@ -798,8 +925,9 @@ function IndiqShell() {
                   {activeRole === 'admin' && isAdmin && <AdminDashboard activeTab={adminTab} />}
                 </div>
               )}
-            </motion.div>
-          </AnimatePresence>
+              </motion.div>
+            </AnimatePresence>
+          </Suspense>
         </main>
       </div>
 
@@ -824,6 +952,7 @@ function IndiqShell() {
           onClose={() => setInspectPart(null)}
           onOpenRfq={(p) => setRfqPart(p)}
           onOpenSurplusRequest={(part, offer) => setSurplusTarget({ part, offer })}
+          onOpenExpressHold={(part, offer) => setExpressHoldTarget({ part, offer })}
         />
       )}
 
@@ -840,6 +969,16 @@ function IndiqShell() {
           part={surplusTarget.part}
           offer={surplusTarget.offer}
           onClose={() => setSurplusTarget(null)}
+        />
+      )}
+
+      {expressHoldTarget && (
+        <ExpressHoldModal
+          part={expressHoldTarget.part}
+          offer={expressHoldTarget.offer}
+          defaultHourlyDowntimeInr={expressHoldTarget.hourlyDowntimeInr}
+          onClose={() => setExpressHoldTarget(null)}
+          onHoldCreated={() => setExpressHoldRefreshKey((k) => k + 1)}
         />
       )}
 
@@ -877,9 +1016,11 @@ function IndiqShell() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <IndiqProvider>
-        <IndiqShell />
-      </IndiqProvider>
+      <LocationProvider>
+        <IndiqProvider>
+          <IndiqShell />
+        </IndiqProvider>
+      </LocationProvider>
     </ErrorBoundary>
   );
 }

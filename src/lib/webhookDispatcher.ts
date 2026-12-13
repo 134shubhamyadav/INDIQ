@@ -44,16 +44,26 @@ function isPrivateOrReservedIp(ip: string): boolean {
     return false;
   }
   const lower = ip.toLowerCase();
+  // Normalize IPv4-mapped IPv6 addresses (dotted or hex form) and apply full IPv4 checks
+  if (lower.startsWith('::ffff:')) {
+    const mapped = lower.slice(7);
+    if (net.isIPv4(mapped)) return isPrivateOrReservedIp(mapped);
+    const hexMatch = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hexMatch) {
+      const hi = parseInt(hexMatch[1], 16);
+      const lo = parseInt(hexMatch[2], 16);
+      const ipv4 = `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+      return isPrivateOrReservedIp(ipv4);
+    }
+    return true;
+  }
   return (
     lower === '::1' ||
     lower === '::' ||
     lower.startsWith('fc') ||
     lower.startsWith('fd') ||
     lower.startsWith('fe80') ||
-    lower.startsWith('::ffff:127.') ||
-    lower.startsWith('::ffff:10.') ||
-    lower.startsWith('::ffff:192.168.') ||
-    lower.startsWith('::ffff:169.254.')
+    lower.startsWith('ff')
   );
 }
 
@@ -251,7 +261,10 @@ export async function dispatchFreeWebhookAlert(options: {
         redirect: 'error',
         signal: AbortSignal.timeout(6000),
         headers: {
-          Title: String(options.rfqPayload.title ?? 'INDIQ Urgent Downtime RFQ'),
+          Title: String(options.rfqPayload.title ?? 'INDIQ Urgent Downtime RFQ')
+            .replace(/[\r\n\x00-\x1f]+/g, ' ')
+            .trim()
+            .slice(0, 160),
           Priority: options.rfqPayload.urgency === 'breakdown_critical' ? 'urgent' : 'high',
           Tags: 'warning,factory,wrench',
           'Content-Type': 'text/plain; charset=utf-8',

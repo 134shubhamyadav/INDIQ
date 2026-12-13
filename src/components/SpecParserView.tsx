@@ -188,13 +188,13 @@ export function SpecParserView({
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="space-y-1">
-          <div className="text-xs font-mono uppercase tracking-[0.14em] text-[#0284C7] dark:text-[#38BDF8] font-semibold">
+          <div className="text-xs font-mono uppercase tracking-[0.14em] text-[#09090B] dark:text-[#B8F34A] font-semibold">
             Zero-Cost AI Specification Parser · PDF + Technician Notes
           </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] dark:text-white">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#09090B] dark:text-[#F4F4F2]">
             Extract structured specs from PDF datasheets or messy breakdown notes
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
+          <p className="text-sm text-zinc-600 dark:text-zinc-400 max-w-3xl">
             Upload a manufacturer PDF datasheet or paste raw shop-floor notes. INDIQ extracts
             dimensions, MPNs, manufacturer, category, and electrical/fluid specs—then queries the
             8-stage Maharashtra matching engine automatically.
@@ -205,13 +205,13 @@ export function SpecParserView({
       {/* Input Grid */}
       <form onSubmit={handleParseAndMatch} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* PDF Upload Dropzone */}
-        <div className="lg:col-span-5 p-6 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 flex flex-col justify-between space-y-5">
+        <div className="lg:col-span-5 p-6 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between space-y-5">
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">
+              <h2 className="font-display font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
                 1. Upload PDF Datasheet (Optional)
               </h2>
-              <span className="text-[11px] font-mono text-slate-500">Max 4 MB · Free</span>
+              <span className="text-[11px] font-mono text-zinc-500">Max 4 MB · Free</span>
             </div>
 
             <div
@@ -220,7 +220,7 @@ export function SpecParserView({
                 e.preventDefault();
                 handleFileChange(e.dataTransfer.files?.[0] ?? null);
               }}
-              className="border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-[#0284C7] dark:hover:border-[#38BDF8] rounded-xl p-6 text-center transition-colors space-y-3 bg-slate-50/50 dark:bg-[#0D1628]"
+              className="border-2 border-dashed border-zinc-300 dark:border-zinc-700 hover:border-[#09090B] dark:hover:border-[#B8F34A] dark:hover:border-[#B8F34A] rounded-xl p-6 text-center transition-colors space-y-3 bg-zinc-50/50 dark:bg-[#09090B]"
             >
               <input
                 ref={fileInputRef}
@@ -229,13 +229,13 @@ export function SpecParserView({
                 onChange={(e) => handleFileChange(e.target.files?.[0] ?? null)}
                 className="hidden"
               />
-              <FileUp className="w-7 h-7 text-[#0284C7] mx-auto" />
+              <FileUp className="w-7 h-7 text-[#09090B] dark:text-[#B8F34A] mx-auto" />
               {pdfFileName ? (
                 <div className="space-y-1">
-                  <div className="text-xs font-semibold text-[#0F172A] dark:text-white break-all">
+                  <div className="text-xs font-semibold text-[#09090B] dark:text-[#F4F4F2] break-all">
                     {pdfFileName}
                   </div>
-                  <div className="text-[11px] font-mono text-slate-500">
+                  <div className="text-[11px] font-mono text-zinc-500">
                     {pdfSizeKb} KB attached · Ready for extraction
                   </div>
                   <button
@@ -254,13 +254,13 @@ export function SpecParserView({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-300">
                     Drag & drop a bearing, motor, pump, or valve PDF datasheet here
                   </p>
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-3.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111A2E] text-xs font-semibold text-[#0F172A] dark:text-white hover:border-[#0284C7] cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#111317] text-xs font-semibold text-[#09090B] dark:text-[#F4F4F2] hover:border-[#09090B] dark:hover:border-[#B8F34A] cursor-pointer"
                   >
                     Choose PDF File
                   </button>
@@ -269,12 +269,12 @@ export function SpecParserView({
             </div>
           </div>
 
-          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
-            <span className="text-slate-500 dark:text-slate-400">No PDF handy?</span>
+          <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2 text-xs">
+            <span className="text-zinc-500 dark:text-zinc-400">No PDF handy?</span>
             <button
               type="button"
               onClick={handleLoadSamplePdf}
-              className="font-semibold text-[#0284C7] dark:text-[#38BDF8] hover:underline cursor-pointer"
+              className="font-semibold text-[#09090B] dark:text-[#B8F34A] hover:underline cursor-pointer"
             >
               Generate & Attach Sample PDF Datasheet →
             </button>
@@ -282,20 +282,20 @@ export function SpecParserView({
         </div>
 
         {/* Messy Notes Textarea */}
-        <div className="lg:col-span-7 p-6 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-4">
+        <div className="lg:col-span-7 p-6 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display font-bold text-sm text-[#0F172A] dark:text-white">
+            <h2 className="font-display font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
               2. Paste Messy Maintenance / Breakdown Notes
             </h2>
             <div className="flex items-center gap-2 text-xs">
-              <label htmlFor="parser-district" className="text-slate-500">
+              <label htmlFor="parser-district" className="text-zinc-500">
                 Filter District:
               </label>
               <select
                 id="parser-district"
                 value={district}
                 onChange={(e) => setDistrict(e.target.value)}
-                className="px-2.5 py-1 rounded-md bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 text-xs"
+                className="px-2.5 py-1 rounded-md bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-xs"
               >
                 <option value="All">All Maharashtra</option>
                 {MAHARASHTRA_DISTRICTS.map((d) => (
@@ -312,11 +312,11 @@ export function SpecParserView({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Paste WhatsApp message from shift engineer, vernier measurements, nameplate text, or damaged label notes..."
-            className="w-full p-3.5 rounded-xl bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-700 text-sm text-[#0F172A] dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-[#0284C7]"
+            className="w-full p-3.5 rounded-xl bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-sm text-[#09090B] dark:text-[#F4F4F2] placeholder:text-zinc-400 focus:outline-none focus:border-[#09090B] dark:focus:border-[#B8F34A]"
           />
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-slate-500 font-medium">Sample notes:</span>
+            <span className="text-zinc-500 font-medium">Sample notes:</span>
             {SAMPLE_MESSY_NOTES.map((sample) => (
               <button
                 key={sample.label}
@@ -325,7 +325,7 @@ export function SpecParserView({
                   setNotes(sample.text);
                   setErrorMsg(null);
                 }}
-                className="px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 hover:border-[#0284C7] text-slate-700 dark:text-slate-300 cursor-pointer"
+                className="px-2.5 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 hover:border-[#09090B] dark:hover:border-[#B8F34A] text-zinc-700 dark:text-zinc-300 cursor-pointer"
               >
                 {sample.label}
               </button>
@@ -340,13 +340,13 @@ export function SpecParserView({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
               Uses free-tier Gemini multimodal parser with 100% local `unpdf` + deterministic fallback. Never fabricates missing specs.
             </span>
             <button
               type="submit"
               disabled={parsing}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0F2C59] hover:bg-[#173D7A] dark:bg-[#0284C7] dark:hover:bg-[#0369A1] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#09090B] hover:bg-zinc-800 dark:bg-[#B8F34A] dark:hover:brightness-95 text-[#F4F4F2] dark:text-[#09090B] text-sm font-semibold cursor-pointer disabled:opacity-60"
             >
               {parsing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
               {parsing ? 'Extracting Specs & Matching...' : 'Parse Specs & Match Catalog'}
@@ -358,21 +358,21 @@ export function SpecParserView({
       {/* Extracted Specification Output + Instant Matches */}
       {extracted && (
         <div className="space-y-6">
-          <section className="p-6 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 space-y-5">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+          <section className="p-6 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-4">
               <div>
-                <div className="text-xs font-mono text-[#0284C7] dark:text-[#38BDF8] font-semibold">
+                <div className="text-xs font-mono text-[#09090B] dark:text-[#B8F34A] font-semibold">
                   Structured Extraction Complete · Engine: {extracted.extractionMethod}
                 </div>
-                <h2 className="font-display text-lg font-bold text-[#0F172A] dark:text-white mt-0.5">
+                <h2 className="font-display text-lg font-bold text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
                   {extracted.partName || 'Extracted Industrial Component Profile'}
                 </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">{extracted.summary}</p>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">{extracted.summary}</p>
               </div>
               <button
                 type="button"
                 onClick={() => onSendToDiscovery(extracted.synthesizedQuery, district)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#0284C7] text-[#0284C7] dark:text-[#38BDF8] text-xs font-semibold hover:bg-[#0284C7]/5 cursor-pointer shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#09090B] dark:border-[#B8F34A] text-[#09090B] dark:text-[#B8F34A] text-xs font-semibold hover:bg-zinc-100 dark:hover:bg-[#B8F34A]/10 cursor-pointer shrink-0"
               >
                 Open Query in Full Discovery
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -381,26 +381,26 @@ export function SpecParserView({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
               <div>
-                <span className="text-slate-500 block">Category</span>
-                <span className="font-semibold text-[#0F172A] dark:text-white">
+                <span className="text-zinc-500 block">Category</span>
+                <span className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                   {extracted.category ?? 'Not explicitly stated'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block">Manufacturer</span>
-                <span className="font-semibold text-[#0F172A] dark:text-white">
+                <span className="text-zinc-500 block">Manufacturer</span>
+                <span className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                   {extracted.manufacturer ?? 'Not stated'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block">Detected MPN</span>
-                <span className="font-mono font-bold text-[#0284C7] dark:text-[#38BDF8]">
+                <span className="text-zinc-500 block">Detected MPN</span>
+                <span className="font-mono font-bold text-[#09090B] dark:text-[#B8F34A]">
                   {extracted.mpn ?? 'None detected'}
                 </span>
               </div>
               <div>
-                <span className="text-slate-500 block">Maharashtra Location / Urgency</span>
-                <span className="font-semibold text-[#0F172A] dark:text-white">
+                <span className="text-zinc-500 block">Maharashtra Location / Urgency</span>
+                <span className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                   {extracted.detectedLocation ?? 'All Maharashtra'}
                   {extracted.detectedUrgency ? ' · URGENT' : ''}
                 </span>
@@ -408,11 +408,11 @@ export function SpecParserView({
             </div>
 
             {Object.keys(extracted.specs).length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 p-4 rounded-lg bg-slate-50 dark:bg-[#0D1628] border border-slate-200 dark:border-slate-800 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 p-4 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 text-xs">
                 {Object.entries(extracted.specs).map(([k, v]) => (
                   <div key={k}>
-                    <div className="text-slate-500 font-mono text-[11px]">{k}</div>
-                    <div className="font-mono font-semibold text-[#0F172A] dark:text-white mt-0.5">
+                    <div className="text-zinc-500 font-mono text-[11px]">{k}</div>
+                    <div className="font-mono font-semibold text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
                       {v}
                     </div>
                   </div>
@@ -431,18 +431,18 @@ export function SpecParserView({
               </div>
             )}
 
-            <div className="text-[11px] font-mono text-slate-500">
-              Synthesized Matching Query: <strong className="text-slate-700 dark:text-slate-300">{extracted.synthesizedQuery}</strong>
+            <div className="text-[11px] font-mono text-zinc-500">
+              Synthesized Matching Query: <strong className="text-zinc-700 dark:text-zinc-300">{extracted.synthesizedQuery}</strong>
             </div>
           </section>
 
           {/* Instant Matching Engine Results */}
           <section className="space-y-4">
-            <h3 className="font-display text-lg font-bold text-[#0F172A] dark:text-white">
+            <h3 className="font-display text-lg font-bold text-[#09090B] dark:text-[#F4F4F2]">
               Instant Catalog Matches ({matches.length})
             </h3>
             {matches.length === 0 ? (
-              <div className="p-8 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 text-sm text-slate-500">
+              <div className="p-8 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 text-sm text-zinc-500">
                 No direct catalog matches scored above threshold. Try adding dimensions or MPN details to your notes.
               </div>
             ) : (
@@ -454,31 +454,31 @@ export function SpecParserView({
                   return (
                     <article
                       key={part.id}
-                      className="p-5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 flex flex-col justify-between space-y-4"
+                      className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between space-y-4"
                     >
                       <div className="space-y-2">
                         <div className="flex items-start justify-between gap-3">
                           <div>
-                            <div className="text-xs font-mono text-slate-500">
+                            <div className="text-xs font-mono text-zinc-500">
                               {part.category} · {part.manufacturer} · {part.sku}
                             </div>
                             <button
                               type="button"
                               onClick={() => onInspectPart(part)}
-                              className="text-left font-display font-bold text-base text-[#0F172A] dark:text-white hover:text-[#0284C7] cursor-pointer mt-0.5"
+                              className="text-left font-display font-bold text-base text-[#09090B] dark:text-[#F4F4F2] hover:text-[#09090B] dark:text-[#B8F34A] cursor-pointer mt-0.5"
                             >
                               {part.name}
                             </button>
                           </div>
                           <div className="text-right shrink-0">
-                            <div className="font-mono text-lg font-bold text-[#0284C7] dark:text-[#38BDF8] tabular-nums">
+                            <div className="font-mono text-lg font-bold text-[#09090B] dark:text-[#B8F34A] tabular-nums">
                               {res.matchPercentage}%
                             </div>
-                            <div className="text-[10px] text-slate-500">match</div>
+                            <div className="text-[10px] text-zinc-500">match</div>
                           </div>
                         </div>
 
-                        <div className="text-xs font-mono text-slate-700 dark:text-slate-300">
+                        <div className="text-xs font-mono text-zinc-700 dark:text-zinc-300">
                           MPN: <strong>{part.mpn}</strong> · {part.dimensionsSummary}
                         </div>
 
@@ -500,7 +500,7 @@ export function SpecParserView({
                         )}
 
                         {topOffer && (
-                          <div className="text-xs text-slate-600 dark:text-slate-400 pt-1">
+                          <div className="text-xs text-zinc-600 dark:text-zinc-400 pt-1">
                             Closest stock: <strong>{topOffer.supplierName}</strong> ({topOffer.district}
                             {topOffer.distanceKm !== null ? `, ~${topOffer.distanceKm} km` : ''}) ·{' '}
                             {INVENTORY_STATUS_LABELS[topOffer.status]} · ₹{topOffer.unitPriceInr.toLocaleString('en-IN')}
@@ -509,11 +509,11 @@ export function SpecParserView({
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+                      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-100 dark:border-zinc-800">
                         <button
                           type="button"
                           onClick={() => onOpenRfq(part)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#0F2C59] dark:bg-[#0284C7] text-white text-xs font-semibold cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer"
                         >
                           <FileText className="w-3.5 h-3.5" />
                           Create RFQ
@@ -529,7 +529,7 @@ export function SpecParserView({
                         <button
                           type="button"
                           onClick={() => toggleComparePart(part.id)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-700 dark:text-zinc-300 cursor-pointer"
                         >
                           <GitCompare className="w-3.5 h-3.5" />
                           {isCompared ? 'In Compare' : 'Compare'}

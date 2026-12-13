@@ -1,22 +1,24 @@
 import { lazy, Suspense } from 'react';
 import {
-  INDUSTRIAL_MODEL_SPECS,
+  getIndustrialModelMeta,
   type IndustrialModelKind,
 } from './industrialModels';
 
 const LazyIndustrial3DCanvas = lazy(() => import('./Industrial3DCanvas'));
 
-interface Industrial3DViewportProps {
+export interface Industrial3DViewportProps {
   model: IndustrialModelKind;
   onChangeModel?: (model: IndustrialModelKind) => void;
   allowModelSwitch?: boolean;
   darkMode?: boolean;
   heightClass?: string;
   compact?: boolean;
+  selectedPartId?: string | null;
+  onSelectPart?: (partId: string | null) => void;
 }
 
 export function Industrial3DViewport(props: Industrial3DViewportProps) {
-  const spec = INDUSTRIAL_MODEL_SPECS[props.model];
+  const meta = getIndustrialModelMeta(props.model);
 
   return (
     <Suspense
@@ -28,12 +30,12 @@ export function Industrial3DViewport(props: Industrial3DViewportProps) {
         >
           <div className="space-y-1">
             <div className="font-mono text-[11px] text-[#B8F34A]">
-              {spec.code} · LOADING 3D ASSEMBLY
+              {meta.visualModelCode} · LOADING 3D ASSEMBLY
             </div>
-            <div className="text-sm font-semibold">{spec.name}</div>
+            <div className="text-sm font-semibold">{meta.name}</div>
           </div>
           <div className="font-mono text-xs text-[#A1A1AA]">
-            Initializing WebGL PBR studio viewport...
+            Lazy-loading {meta.familyLabel} WebGL PBR assembly...
           </div>
         </div>
       }

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { INITIAL_CATALOG_PARTS } from '../data/catalogParts';
 import {
@@ -111,7 +111,7 @@ interface IndiqContextValue {
   addInventoryRecord: (input: {
     supplierId?: string;
     supplierName: string;
-    supplierType: 'industrial_supplier' | 'authorized_dealer' | 'participating_factory';
+    supplierType: 'industrial_supplier' | 'authorized_dealer' | 'participating_factory' | 'repair_shop';
     partId: string;
     partSku: string;
     partName: string;
@@ -127,6 +127,8 @@ interface IndiqContextValue {
     district: string;
     industrialAreaName: string;
   }) => Promise<InventoryRecord>;
+
+  addSessionDemoInventory: (records: InventoryRecord[]) => void;
 
   updateInventoryRecord: (
     itemId: string,
@@ -240,6 +242,14 @@ export function IndiqProvider({ children }: { children: React.ReactNode }) {
   const [liveRfqs, setLiveRfqs] = useState<RfqRecord[]>([]);
   const [liveQuotations, setLiveQuotations] = useState<QuotationRecord[]>([]);
   const [liveOrders, setLiveOrders] = useState<ProcurementOrder[]>([]);
+  const [sessionDemoInventory, setSessionDemoInventory] = useState<InventoryRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem('indiq_session_inventory');
+      return raw ? (JSON.parse(raw) as InventoryRecord[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [liveSurplusRequests, setLiveSurplusRequests] = useState<SurplusRequestRecord[]>([]);
   const [savedPartIds, setSavedPartIds] = useState<string[]>(() => {
     try {
@@ -266,12 +276,24 @@ export function IndiqProvider({ children }: { children: React.ReactNode }) {
     [user?.email, profile?.role]
   );
 
+  const toastTimersRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
+    };
+  }, []);
+
   const notify = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
     const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-3), { id, tone, text }]);
-    window.setTimeout(() => {
+    const timerId = window.setTimeout(() => {
+      toastTimersRef.current.delete(timerId);
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4500);
+    toastTimersRef.current.add(timerId);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -331,7 +353,7 @@ export function IndiqProvider({ children }: { children: React.ReactNode }) {
       setLiveQuotations(quoteList);
       setLiveOrders(ordList);
       setLiveSurplusRequests(srqList);
-      if (savedIds.length > 0) setSavedPartIds(savedIds);
+      setSavedPartIds(savedIds);
       setLiveAuditLogs(logs);
       setVerificationOverrides(overrides);
       setCustomParts(cParts);
@@ -386,8 +408,8 @@ export function IndiqProvider({ children }: { children: React.ReactNode }) {
   }, [verificationOverrides]);
 
   const inventory = useMemo(
-    () => [...liveInventory, ...INITIAL_DEMO_INVENTORY],
-    [liveInventory]
+    () => [...liveInventory, ...sessionDemoInventory, ...INITIAL_DEMO_INVENTORY],
+    [liveInventory, sessionDemoInventory]
   );
 
   const rfqs = useMemo(() => [...liveRfqs, ...INITIAL_DEMO_RFQS], [liveRfqs]);
@@ -510,6 +532,23 @@ export function IndiqProvider({ children }: { children: React.ReactNode }) {
       return created;
     },
     [user, notify]
+  );
+
+  const addSessionDemoInventory = useCallback(
+    (records: InventoryRecord[]) => {
+      if (records.length === 0) return;
+      setSessionDemoInventory((prev) => {
+        const next = [...records, ...prev].slice(0, 60);
+        try {
+          localStorage.setItem('indiq_session_inventory', JSON.stringify(next));
+        } catch {
+          // ignore quota errors
+        }
+        return next;
+      });
+      notify(`Added ${records.length} stock line(s) to your live cluster pool. Sign in to sync to Firestore.`, 'success');
+    },
+    [notify]
   );
 
   const updateInventoryRecord = useCallback(
@@ -715,6 +754,7 @@ export function IndiqProvider({ children }: { children: React.ReactNode }) {
     saveUserProfile,
     toggleSavePart,
     addInventoryRecord,
+    addSessionDemoInventory,
     updateInventoryRecord,
     removeInventoryRecord,
     addCatalogPart,

@@ -1,69 +1,104 @@
 import { useState } from 'react';
-import type { CatalogPart } from '../types/indiq';
+import { Camera, Ruler } from 'lucide-react';
+import type { CatalogPart, PartImageKey } from '../types/indiq';
+import { PartTechnicalDiagram } from './PartTechnicalDiagram';
+import bearingImg from '../assets/images/part_precision_bearing_1797065645329.jpg';
+import motorImg from '../assets/images/part_industrial_motor_1797065642969.jpg';
+import hydraulicImg from '../assets/images/part_hydraulic_pump_1797065643516.jpg';
+import gearboxImg from '../assets/images/part_industrial_gearbox_1797065646450.jpg';
+import ashDomeValveImg from '../assets/images/part_ash_dome_valve_1797164314027.jpg';
+import slurryImpellerImg from '../assets/images/part_slurry_pump_impeller_1797164315988.jpg';
+import processValveImg from '../assets/images/part_process_industrial_valve_1797164315708.jpg';
+import conveyorIdlerImg from '../assets/images/part_conveyor_idler_chain_1797164316843.jpg';
+import boilerPulseValveImg from '../assets/images/part_boiler_pulse_valve_1797164315808.jpg';
+import pneumaticSensorImg from '../assets/images/part_pneumatic_sensor_kit_1797164318182.jpg';
 
-const IMAGE_MAP: Record<Exclude<CatalogPart['imageKey'], 'schematic'>, string> = {
-  bearing: '/src/assets/images/part_precision_bearing_1797065645329.jpg',
-  motor: '/src/assets/images/part_industrial_motor_1797065642969.jpg',
-  hydraulic: '/src/assets/images/part_hydraulic_pump_1797065643516.jpg',
-  gearbox: '/src/assets/images/part_industrial_gearbox_1797065646450.jpg',
+const IMAGE_MAP: Record<Exclude<PartImageKey, 'schematic'>, string> = {
+  bearing: bearingImg,
+  motor: motorImg,
+  hydraulic: hydraulicImg,
+  gearbox: gearboxImg,
+  ash_dome_valve: ashDomeValveImg,
+  slurry_impeller: slurryImpellerImg,
+  process_valve: processValveImg,
+  conveyor_idler: conveyorIdlerImg,
+  boiler_pulse_valve: boilerPulseValveImg,
+  pneumatic_sensor: pneumaticSensorImg,
 };
 
 interface PartVisualProps {
-  part: Pick<CatalogPart, 'name' | 'category' | 'sku' | 'imageKey' | 'dimensionsSummary'>;
+  part: Pick<
+    CatalogPart,
+    'name' | 'category' | 'department' | 'sku' | 'mpn' | 'imageKey' | 'dimensionsSummary' | 'specifications' | 'diagramType'
+  >;
   className?: string;
+  initialMode?: 'photo' | 'diagram';
+  allowToggle?: boolean;
 }
 
-export function PartVisual({ part, className = 'w-full h-40' }: PartVisualProps) {
+export function PartVisual({
+  part,
+  className = 'w-full h-44',
+  initialMode = 'photo',
+  allowToggle = true,
+}: PartVisualProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [mode, setMode] = useState<'photo' | 'diagram'>(
+    part.imageKey === 'schematic' ? 'diagram' : initialMode
+  );
 
-  if (part.imageKey !== 'schematic' && !imgFailed) {
-    return (
-      <div className={`relative overflow-hidden bg-slate-100 dark:bg-slate-900 ${className}`}>
+  const imageSrc =
+    part.imageKey !== 'schematic' ? IMAGE_MAP[part.imageKey] : undefined;
+  const showPhoto = mode === 'photo' && Boolean(imageSrc) && !imgFailed;
+
+  return (
+    <div className={`relative overflow-hidden bg-zinc-100 dark:bg-[#0B0C0F] ${className}`}>
+      {showPhoto ? (
         <img
-          src={IMAGE_MAP[part.imageKey]}
-          alt={`${part.name} (${part.category})`}
+          src={imageSrc}
+          alt={`${part.name} (${part.department ?? part.category})`}
           referrerPolicy="no-referrer"
           loading="lazy"
           onError={() => setImgFailed(true)}
-          className="w-full h-full object-cover"
+          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
         />
-      </div>
-    );
-  }
+      ) : (
+        <PartTechnicalDiagram part={part} className="w-full h-full" />
+      )}
 
-  return (
-    <div
-      className={`relative overflow-hidden bg-slate-50 dark:bg-[#0D1628] border-b border-slate-200/70 dark:border-slate-800/80 flex items-center justify-center p-4 ${className}`}
-      aria-label={`Technical schematic for ${part.name}`}
-    >
-      <svg
-        viewBox="0 0 240 120"
-        className="w-full h-full max-h-32 text-slate-400 dark:text-slate-600"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-      >
-        <defs>
-          <pattern id={`grid-${part.sku}`} width="16" height="16" patternUnits="userSpaceOnUse">
-            <path d="M 16 0 L 0 0 0 16" fill="none" stroke="currentColor" strokeOpacity="0.16" strokeWidth="0.6" />
-          </pattern>
-        </defs>
-        <rect width="240" height="120" fill={`url(#grid-${part.sku})`} />
-        <line x1="20" y1="60" x2="220" y2="60" stroke="#0284C7" strokeOpacity="0.35" strokeDasharray="4 4" strokeWidth="1" />
-        <line x1="120" y1="12" x2="120" y2="108" stroke="#0284C7" strokeOpacity="0.35" strokeDasharray="4 4" strokeWidth="1" />
-        <circle cx="120" cy="60" r="34" stroke="currentColor" strokeWidth="1.5" />
-        <circle cx="120" cy="60" r="18" stroke="#0284C7" strokeWidth="1.5" />
-        <rect x="64" y="42" width="112" height="36" rx="2" stroke="currentColor" strokeWidth="1.1" strokeOpacity="0.55" />
-        <text
-          x="120"
-          y="108"
-          textAnchor="middle"
-          fill="currentColor"
-          fontSize="8.5"
-          fontFamily="JetBrains Mono, monospace"
+      {allowToggle && imageSrc && !imgFailed && (
+        <div
+          className="absolute bottom-2 right-2 z-10 inline-flex items-center rounded-md bg-white/95 dark:bg-[#09090B]/90 border border-zinc-200 dark:border-zinc-700 p-0.5 shadow-sm"
+          onClick={(e) => e.stopPropagation()}
         >
-          {part.sku}
-        </text>
-      </svg>
+          <button
+            type="button"
+            onClick={() => setMode('photo')}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              mode === 'photo'
+                ? 'bg-[#09090B] text-[#F4F4F2] dark:bg-[#B8F34A] dark:text-[#09090B]'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-[#09090B] dark:hover:text-[#F4F4F2]'
+            }`}
+            aria-label="Show studio photo"
+          >
+            <Camera className="w-3 h-3" />
+            Photo
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('diagram')}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              mode === 'diagram'
+                ? 'bg-[#09090B] text-[#F4F4F2] dark:bg-[#B8F34A] dark:text-[#09090B]'
+                : 'text-zinc-600 dark:text-zinc-400 hover:text-[#09090B] dark:hover:text-[#F4F4F2]'
+            }`}
+            aria-label="Show 2D engineering diagram"
+          >
+            <Ruler className="w-3 h-3" />
+            2D Diagram
+          </button>
+        </div>
+      )}
     </div>
   );
 }

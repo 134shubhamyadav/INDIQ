@@ -41,6 +41,7 @@ export type LocationVerificationStatus =
 
 export type ContactVerificationStatus =
   | 'official_website_verified'
+  | 'website_only_unverified_contact'
   | 'directory_listed_unverified'
   | 'not_publicly_verified';
 
@@ -188,9 +189,14 @@ export interface IndustrialCompanyRecord {
 
 export interface MaharashtraDistrictMaster {
   district_id: string;
+  lgd_district_code: number; // Official Local Government Directory (LGD) code (466..500, 665)
+  lgd_state_code: 27; // Maharashtra LGD State Code
+  state: 'Maharashtra';
   sequence_order: number; // 1..36
   district_name: string;
+  marathi_name: string;
   former_or_alt_name: string | null;
+  aliases: string[];
   division:
     | 'Pune'
     | 'Konkan'
@@ -203,6 +209,130 @@ export interface MaharashtraDistrictMaster {
   phase_label: string;
   major_midc_zones: string[];
   key_industrial_clusters: string[];
+  administrative_source: string;
+  last_checked_date: string; // ISO YYYY-MM-DD
+}
+
+export type MidcAreaClassification =
+  | 'midc_industrial_area'
+  | 'additional_midc_industrial_area'
+  | 'growth_centre'
+  | 'private_industrial_estate'
+  | 'sez'
+  | 'industrial_park'
+  | 'proposed_industrial_development';
+
+export type MidcOperationalStatus = 'operational' | 'proposed' | 'unknown';
+
+export type MidcConfidenceLevel = 'high' | 'medium' | 'low' | 'unverified';
+
+export interface MidcIndustrialAreaRecord {
+  registry_id: string; // Internal INDIQ slug (NOT an official MIDC GIS ID)
+  official_midc_name: string;
+  midc_area_id: string | null; // Official MIDC GIS portal ID — strictly null unless verified from gis.midcindia.org
+  district_id: string;
+  lgd_district_code: number;
+  district_name: string;
+  taluka: string | null;
+  area_classification: MidcAreaClassification;
+  operational_status: MidcOperationalStatus;
+  coordinates: { lat: number; lng: number } | null; // Strictly null unless verified from official GIS/survey
+  boundary_geometry: {
+    type: 'Polygon' | 'MultiPolygon';
+    coordinates: number[][][] | number[][][][];
+  } | null;
+  source_url: string;
+  verification_date: string; // ISO YYYY-MM-DD
+  geometry_source: string;
+  confidence: MidcConfidenceLevel;
+  notes: string;
+}
+
+export interface DistrictUdyamAggregateRecord {
+  district_id: string;
+  lgd_district_code: number;
+  district_name: string;
+  state: 'Maharashtra';
+  reporting_period: string;
+  data_status: 'official_ogd_imported' | 'pending_official_ogd_import';
+  manufacturing_msmes: number | null;
+  services_msmes: number | null;
+  total_registered_msmes: number | null;
+  enterprise_categories: {
+    micro: number | null;
+    small: number | null;
+    medium: number | null;
+  };
+  source_name: string;
+  source_url: string;
+  license: string;
+  updated_at: string;
+  methodology_note: string;
+}
+
+export interface CompanyCorrectionAuditEntry {
+  audit_id: string;
+  company_id: string;
+  company_name: string;
+  district_id: string;
+  corrected_at: string;
+  field: string;
+  previous_value: string;
+  corrected_value: string;
+  reason: string;
+}
+
+export interface DistrictQualityMetrics {
+  district_id: string;
+  lgd_district_code: number;
+  district_name: string;
+  marathi_name: string;
+  division: MaharashtraDistrictMaster['division'];
+  aliases: string[];
+  administrative_reconciled: boolean;
+  // Research progress vs verification confidence (kept explicitly separate!)
+  research_status: DistrictResearchStatus;
+  verification_confidence_tier: 'high' | 'moderate' | 'preliminary' | 'unverified';
+  // Industrial-area source coverage
+  industrial_areas_registered: number;
+  midc_official_id_verified_count: number;
+  industrial_areas_with_verified_coords: number;
+  // Company evidence counts
+  company_records_count: number;
+  official_website_evidence_count: number;
+  direct_contact_evidence_count: number; // Actual public email or phone present
+  website_only_contact_count: number; // Website URL present, email/phone missing
+  address_complete_count: number; // Full address + valid Maharashtra 6-digit PIN
+  valid_pincode_count: number;
+  geocoded_company_count: number; // latitude !== null && longitude !== null
+  duplicate_queue_count: number;
+  rejected_out_of_district_count: number;
+  operating_status_active_count: number;
+  operating_status_unknown_count: number;
+  verification_levels: Record<IndustrialVerificationLevel, number>;
+  oldest_observed_at: string | null;
+  newest_observed_at: string | null;
+  udyam_aggregate_status: DistrictUdyamAggregateRecord['data_status'];
+  research_gaps: string[];
+}
+
+export interface MaharashtraQualitySummary {
+  generated_at: string;
+  districts_total: number;
+  districts_reconciled: number;
+  districts_research_completed: number;
+  districts_with_unresolved_verification: number;
+  total_midc_registry_entries: number;
+  total_companies: number;
+  total_with_official_website: number;
+  total_with_direct_contact: number;
+  total_website_only_unverified_contact: number;
+  total_address_complete: number;
+  total_geocoded_companies: number;
+  total_duplicate_queue: number;
+  total_operating_status_unknown: number;
+  udyam_official_imported_districts: number;
+  districts: DistrictQualityMetrics[];
 }
 
 export interface RejectedLeadRecord {

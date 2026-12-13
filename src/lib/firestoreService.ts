@@ -39,6 +39,12 @@ function clampStr(val: string | undefined, maxLen: number): string {
   return (val ?? '').trim().slice(0, maxLen);
 }
 
+function safeFiniteNumber(val: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
 function toIso(val: unknown): string {
   if (val instanceof Timestamp) return val.toDate().toISOString();
   if (typeof val === 'string') return val;
@@ -227,7 +233,7 @@ export async function fetchLiveInventory(uid: string): Promise<InventoryRecord[]
 export async function createInventoryItem(input: {
   supplierId: string;
   supplierName: string;
-  supplierType: 'industrial_supplier' | 'authorized_dealer' | 'participating_factory';
+  supplierType: 'industrial_supplier' | 'authorized_dealer' | 'participating_factory' | 'repair_shop';
   partId: string;
   partSku: string;
   partName: string;
@@ -259,10 +265,10 @@ export async function createInventoryItem(input: {
       partSku: clampStr(input.partSku, 80),
       partName: clampStr(input.partName, 200),
       category: clampStr(input.category, 60),
-      quantity: Math.max(0, Math.min(1000000, Number(input.quantity))),
-      unitPriceInr: Math.max(0, Math.min(100000000, Number(input.unitPriceInr))),
-      moq: Math.max(1, Math.min(100000, Number(input.moq))),
-      leadTimeHours: Math.max(0, Math.min(8760, Number(input.leadTimeHours))),
+      quantity: safeFiniteNumber(input.quantity, 0, 1000000, 0),
+      unitPriceInr: safeFiniteNumber(input.unitPriceInr, 0, 100000000, 0),
+      moq: safeFiniteNumber(input.moq, 1, 100000, 1),
+      leadTimeHours: safeFiniteNumber(input.leadTimeHours, 0, 8760, 24),
       status: input.status,
       isSurplus: Boolean(input.isSurplus),
       isShared: Boolean(input.isShared),
@@ -310,10 +316,10 @@ export async function updateInventoryStock(
   const path = `inventoryItems/${itemId}`;
   try {
     await updateDoc(doc(db, 'inventoryItems', itemId), {
-      quantity: Math.max(0, Number(updates.quantity)),
-      unitPriceInr: Math.max(0, Number(updates.unitPriceInr)),
-      moq: Math.max(1, Number(updates.moq)),
-      leadTimeHours: Math.max(0, Number(updates.leadTimeHours)),
+      quantity: safeFiniteNumber(updates.quantity, 0, 1000000, 0),
+      unitPriceInr: safeFiniteNumber(updates.unitPriceInr, 0, 100000000, 0),
+      moq: safeFiniteNumber(updates.moq, 1, 100000, 1),
+      leadTimeHours: safeFiniteNumber(updates.leadTimeHours, 0, 8760, 24),
       status: updates.status,
       isSurplus: Boolean(updates.isSurplus),
       isShared: Boolean(updates.isShared),
@@ -510,7 +516,9 @@ export async function submitQuotation(input: {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in required to submit quotation.');
   const id = makeSafeId('qt');
-  const totalPriceInr = Math.round(input.unitPriceInr * input.quantity);
+  const safeUnitPrice = safeFiniteNumber(input.unitPriceInr, 0, 100000000, 0);
+  const safeQuantity = safeFiniteNumber(input.quantity, 1, 100000, 1);
+  const totalPriceInr = safeFiniteNumber(Math.round(safeUnitPrice * safeQuantity), 0, 1000000000, 0);
   const path = `quotations/${id}`;
   try {
     await setDoc(doc(db, 'quotations', id), {
@@ -521,10 +529,10 @@ export async function submitQuotation(input: {
       supplierUid: user.uid,
       supplierId: user.uid,
       supplierName: clampStr(input.supplierName, 160),
-      unitPriceInr: Math.max(0, Number(input.unitPriceInr)),
-      quantity: Math.max(1, Number(input.quantity)),
+      unitPriceInr: safeUnitPrice,
+      quantity: safeQuantity,
       totalPriceInr,
-      leadTimeHours: Math.max(0, Number(input.leadTimeHours)),
+      leadTimeHours: safeFiniteNumber(input.leadTimeHours, 0, 8760, 24),
       availabilityStatus: input.availabilityStatus,
       validUntil: clampStr(input.validUntil, 40),
       notes: clampStr(input.notes, 1000),
@@ -652,8 +660,8 @@ export async function createProcurementOrder(input: {
       partId: clampStr(input.partId, 128),
       partName: clampStr(input.partName, 200),
       partSku: clampStr(input.partSku, 80),
-      quantity: Math.max(1, Number(input.quantity)),
-      totalPriceInr: Math.max(0, Number(input.totalPriceInr)),
+      quantity: safeFiniteNumber(input.quantity, 1, 100000, 1),
+      totalPriceInr: safeFiniteNumber(input.totalPriceInr, 0, 1000000000, 0),
       deliveryDistrict: clampStr(input.deliveryDistrict, 80),
       status: 'confirmed',
       expectedDeliveryDate: clampStr(input.expectedDeliveryDate, 40),
@@ -980,8 +988,8 @@ export async function createCustomPart(input: {
       description: clampStr(input.description, 1000),
       dimensionsSummary: clampStr(input.dimensionsSummary, 200),
       compatibilityNotes: clampStr(input.compatibilityNotes, 800),
-      referencePriceInr: Math.max(0, Number(input.referencePriceInr)),
-      moq: Math.max(1, Number(input.moq)),
+      referencePriceInr: safeFiniteNumber(input.referencePriceInr, 0, 100000000, 0),
+      moq: safeFiniteNumber(input.moq, 1, 100000, 1),
       unit: clampStr(input.unit || 'pcs', 24),
       isPublished: true,
       createdAt: serverTimestamp(),

@@ -96,7 +96,7 @@ service cloud.firestore {
       isValidId(data.ownerUid) &&
       isValidId(data.supplierId) &&
       isNonEmptyStr(data.supplierName, 160) &&
-      data.supplierType is string && data.supplierType in ['industrial_supplier', 'authorized_dealer', 'participating_factory'] &&
+      data.supplierType is string && data.supplierType in ['industrial_supplier', 'authorized_dealer', 'participating_factory', 'repair_shop'] &&
       isValidId(data.partId) &&
       isNonEmptyStr(data.partSku, 80) &&
       isNonEmptyStr(data.partName, 200) &&
