@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="public/indiq-logo.png" alt="INDIQ Logo" width="220" />
+
 <!-- Animated Hero Banner -->
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0f172a,50:1e3a8a,100:0284c7&height=220&section=header&text=INDIQ&fontSize=72&fontColor=ffffff&animation=fadeIn&fontAlignY=38&desc=Industrial%20Intelligence%20%26%203D%20Supply%20Chain%20Platform&descAlignY=62&descSize=18" width="100%" alt="INDIQ Banner" />
 
@@ -108,14 +110,6 @@ npm run dev
 | `npm run lint:rules` | Lint `firestore.rules` |
 | `npm run validate` | Run 12-point dataset & 3D catalog integrity suite |
 | `npm test` | Run Vitest unit & security test suite |
-
-### Documentation Index
-
-- [Architecture](ARCHITECTURE.md) & [System Architecture](INDIQ_2_0_ARCHITECTURE.md)
-- [Product Specification](INDIQ_2_0_PRODUCT_SPEC.md)
-- [Database Schema](DATABASE_SCHEMA.md) & [Database Documentation](DATABASE_DOCUMENTATION.md)
-- [Deployment Guide](INDIQ_DEPLOYMENT_GUIDE.md)
-- [Security Specification](security_spec.md)
 
 ---
 
