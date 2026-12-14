@@ -6,6 +6,7 @@ import {
   getDocs,
   limit,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -24,6 +25,7 @@ import type {
   QuotationRecord,
   RfqRecord,
   RfqStatus,
+  SupplierAvailabilityConfirmation,
   SupplierVerificationLevel,
   SupplierVerificationOverride,
   SurplusRequestRecord,
@@ -487,6 +489,12 @@ export async function fetchLiveQuotations(uid: string): Promise<QuotationRecord[
           totalPriceInr: Number(data.totalPriceInr),
           leadTimeHours: Number(data.leadTimeHours),
           availabilityStatus: data.availabilityStatus as InventoryStatus,
+          partId: data.partId ?? undefined,
+          partSku: data.partSku ?? undefined,
+          confirmedQuantity:
+            data.confirmedQuantity !== undefined ? Number(data.confirmedQuantity) : Number(data.quantity),
+          availabilityConfirmation: data.availabilityConfirmation ?? undefined,
+          availabilityConfirmedAt: data.availabilityConfirmedAt ? toIso(data.availabilityConfirmedAt) : undefined,
           validUntil: data.validUntil,
           notes: data.notes ?? '',
           status: data.status,
@@ -505,13 +513,18 @@ export async function fetchLiveQuotations(uid: string): Promise<QuotationRecord[
 export async function submitQuotation(input: {
   rfqId: string;
   rfqNumber: string;
+  partId?: string;
+  partSku?: string;
   partName: string;
   buyerUid: string;
   supplierName: string;
   unitPriceInr: number;
   quantity: number;
+  confirmedQuantity?: number;
   leadTimeHours: number;
   availabilityStatus: InventoryStatus;
+  availabilityConfirmation?: SupplierAvailabilityConfirmation;
+  availabilityConfirmedAt?: string;
   validUntil: string;
   notes: string;
 }): Promise<QuotationRecord> {
@@ -520,12 +533,26 @@ export async function submitQuotation(input: {
   const id = makeSafeId('qt');
   const safeUnitPrice = safeFiniteNumber(input.unitPriceInr, 0, 100000000, 0);
   const safeQuantity = safeFiniteNumber(input.quantity, 1, 100000, 1);
-  const totalPriceInr = safeFiniteNumber(Math.round(safeUnitPrice * safeQuantity), 0, 1000000000, 0);
+  const safeConfirmedQty =
+    input.confirmedQuantity !== undefined
+      ? safeFiniteNumber(input.confirmedQuantity, 0, 100000, safeQuantity)
+      : safeQuantity;
+  const effectiveBillableQty =
+    input.availabilityConfirmation === 'unavailable' ? 0 : Math.max(1, safeConfirmedQty);
+  const totalPriceInr = safeFiniteNumber(
+    Math.round(safeUnitPrice * effectiveBillableQty),
+    0,
+    1000000000,
+    0
+  );
+  const confirmedAtIso = input.availabilityConfirmedAt || new Date().toISOString();
   const path = `quotations/${id}`;
   try {
     await setDoc(doc(db, 'quotations', id), {
       rfqId: clampStr(input.rfqId, 128),
       rfqNumber: clampStr(input.rfqNumber, 40),
+      ...(input.partId ? { partId: clampStr(input.partId, 128) } : {}),
+      ...(input.partSku ? { partSku: clampStr(input.partSku, 80) } : {}),
       partName: clampStr(input.partName, 200),
       buyerUid: clampStr(input.buyerUid, 128),
       supplierUid: user.uid,
@@ -533,9 +560,14 @@ export async function submitQuotation(input: {
       supplierName: clampStr(input.supplierName, 160),
       unitPriceInr: safeUnitPrice,
       quantity: safeQuantity,
+      confirmedQuantity: safeConfirmedQty,
       totalPriceInr,
       leadTimeHours: safeFiniteNumber(input.leadTimeHours, 0, 8760, 24),
       availabilityStatus: input.availabilityStatus,
+      ...(input.availabilityConfirmation
+        ? { availabilityConfirmation: input.availabilityConfirmation }
+        : {}),
+      availabilityConfirmedAt: confirmedAtIso,
       validUntil: clampStr(input.validUntil, 40),
       notes: clampStr(input.notes, 1000),
       status: 'submitted',
@@ -557,7 +589,7 @@ export async function submitQuotation(input: {
       action: 'SUBMIT_QUOTATION',
       entityType: 'quotation',
       entityId: id,
-      summary: `Quoted ₹${totalPriceInr} (${input.leadTimeHours}h lead) on ${input.rfqNumber}.`,
+      summary: `Quoted ₹${totalPriceInr} (${input.leadTimeHours}h lead · ${input.availabilityConfirmation ?? input.availabilityStatus}) on ${input.rfqNumber}.`,
     });
     const now = new Date().toISOString();
     return {
@@ -565,6 +597,8 @@ export async function submitQuotation(input: {
       id,
       supplierUid: user.uid,
       supplierId: user.uid,
+      confirmedQuantity: safeConfirmedQty,
+      availabilityConfirmedAt: confirmedAtIso,
       totalPriceInr,
       status: 'submitted',
       createdAt: now,
@@ -588,6 +622,125 @@ export async function respondToQuotation(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function acceptQuotationAndCreateOrderTransaction(input: {
+  quote: QuotationRecord;
+  rfq?: RfqRecord;
+  buyerOrg: string;
+  deliveryDistrict: string;
+  expectedDeliveryDate: string;
+}): Promise<ProcurementOrder> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in required to accept quotation and create order.');
+  if (input.quote.buyerUid !== user.uid) {
+    throw new Error('Only the RFQ buyer can accept this quotation.');
+  }
+  if (input.quote.availabilityConfirmation === 'unavailable' || input.quote.availabilityStatus === 'out_of_stock') {
+    throw new Error('Cannot convert an unavailable quotation into a purchase order.');
+  }
+
+  const orderId = makeSafeId('ord');
+  const orderNumber = `PO-INDQ-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
+  const quoteRef = doc(db, 'quotations', input.quote.id);
+  const orderRef = doc(db, 'orders', orderId);
+  const hasLiveRfq = Boolean(input.rfq && !input.rfq.isDemo && !input.quote.rfqId.startsWith('rfq-demo-'));
+  const rfqRef = hasLiveRfq ? doc(db, 'rfqs', input.quote.rfqId) : null;
+
+  const resolvedPartId = clampStr(input.rfq?.partId ?? input.quote.partId ?? 'custom-part', 128);
+  const resolvedPartSku = clampStr(input.rfq?.partSku ?? input.quote.partSku ?? 'INDQ-CUSTOM', 80);
+  const resolvedQty = safeFiniteNumber(
+    input.quote.confirmedQuantity && input.quote.confirmedQuantity > 0
+      ? input.quote.confirmedQuantity
+      : input.quote.quantity,
+    1,
+    100000,
+    1
+  );
+  const resolvedTotal = safeFiniteNumber(input.quote.totalPriceInr, 0, 1000000000, 0);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const qSnap = await tx.get(quoteRef);
+      if (!qSnap.exists()) {
+        throw new Error('Quotation no longer exists.');
+      }
+      const qData = qSnap.data();
+      if (qData.buyerUid !== user.uid) {
+        throw new Error('Not authorized to accept this quotation.');
+      }
+      if (qData.status !== 'submitted') {
+        throw new Error(`Quotation is already ${String(qData.status)} — cannot accept twice.`);
+      }
+
+      if (rfqRef) {
+        const rSnap = await tx.get(rfqRef);
+        if (rSnap.exists() && rSnap.data().buyerUid === user.uid) {
+          tx.update(rfqRef, {
+            status: 'accepted',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      tx.update(quoteRef, {
+        status: 'accepted',
+        updatedAt: serverTimestamp(),
+      });
+
+      tx.set(orderRef, {
+        orderNumber,
+        rfqId: clampStr(input.quote.rfqId, 128),
+        quotationId: clampStr(input.quote.id, 128),
+        buyerUid: user.uid,
+        buyerOrg: clampStr(input.buyerOrg, 160),
+        supplierUid: clampStr(input.quote.supplierUid, 128),
+        supplierName: clampStr(input.quote.supplierName, 160),
+        partId: resolvedPartId,
+        partName: clampStr(input.quote.partName, 200),
+        partSku: resolvedPartSku,
+        quantity: resolvedQty,
+        totalPriceInr: resolvedTotal,
+        deliveryDistrict: clampStr(input.deliveryDistrict, 80),
+        status: 'confirmed',
+        expectedDeliveryDate: clampStr(input.expectedDeliveryDate, 40),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    await appendAuditLog({
+      action: 'ACCEPT_QUOTE_CREATE_ORDER',
+      entityType: 'order',
+      entityId: orderId,
+      summary: `Accepted quotation ${input.quote.id} and atomically created ${orderNumber} (${resolvedQty} × ${resolvedPartSku}, ₹${resolvedTotal}).`,
+    });
+
+    const now = new Date().toISOString();
+    return {
+      id: orderId,
+      orderNumber,
+      rfqId: input.quote.rfqId,
+      quotationId: input.quote.id,
+      buyerUid: user.uid,
+      buyerOrg: input.buyerOrg,
+      supplierUid: input.quote.supplierUid,
+      supplierName: input.quote.supplierName,
+      partId: resolvedPartId,
+      partName: input.quote.partName,
+      partSku: resolvedPartSku,
+      quantity: resolvedQty,
+      totalPriceInr: resolvedTotal,
+      deliveryDistrict: input.deliveryDistrict,
+      status: 'confirmed',
+      expectedDeliveryDate: input.expectedDeliveryDate,
+      createdAt: now,
+      updatedAt: now,
+      isDemo: false,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `orders/${orderId}`);
   }
 }
 

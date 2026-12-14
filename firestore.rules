@@ -155,12 +155,15 @@ service cloud.firestore {
         'availabilityStatus', 'validUntil', 'notes', 'status', 'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
-        'rfqId', 'rfqNumber', 'partName', 'buyerUid', 'supplierUid', 'supplierId',
-        'supplierName', 'unitPriceInr', 'quantity', 'totalPriceInr', 'leadTimeHours',
-        'availabilityStatus', 'validUntil', 'notes', 'status', 'createdAt', 'updatedAt'
+        'rfqId', 'rfqNumber', 'partId', 'partSku', 'partName', 'buyerUid', 'supplierUid', 'supplierId',
+        'supplierName', 'unitPriceInr', 'quantity', 'confirmedQuantity', 'totalPriceInr', 'leadTimeHours',
+        'availabilityStatus', 'availabilityConfirmation', 'availabilityConfirmedAt',
+        'validUntil', 'notes', 'status', 'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.rfqId) &&
       isNonEmptyStr(data.rfqNumber, 40) &&
+      (!('partId' in data) || isValidId(data.partId)) &&
+      (!('partSku' in data) || isOptStr(data.partSku, 80)) &&
       isNonEmptyStr(data.partName, 200) &&
       isValidId(data.buyerUid) &&
       isValidId(data.supplierUid) &&
@@ -168,9 +171,12 @@ service cloud.firestore {
       isNonEmptyStr(data.supplierName, 160) &&
       data.unitPriceInr is number && data.unitPriceInr >= 0 && data.unitPriceInr <= 100000000 &&
       data.quantity is number && data.quantity >= 1 && data.quantity <= 100000 &&
+      (!('confirmedQuantity' in data) || (data.confirmedQuantity is number && data.confirmedQuantity >= 0 && data.confirmedQuantity <= 100000)) &&
       data.totalPriceInr is number && data.totalPriceInr >= 0 && data.totalPriceInr <= 1000000000 &&
       data.leadTimeHours is number && data.leadTimeHours >= 0 && data.leadTimeHours <= 8760 &&
       data.availabilityStatus is string && data.availabilityStatus in ['in_stock', 'low_stock', 'out_of_stock', 'on_request', 'availability_unknown'] &&
+      (!('availabilityConfirmation' in data) || (data.availabilityConfirmation is string && data.availabilityConfirmation in ['full_stock', 'partial_stock', 'source_to_order', 'unavailable'])) &&
+      (!('availabilityConfirmedAt' in data) || isOptStr(data.availabilityConfirmedAt, 60)) &&
       isNonEmptyStr(data.validUntil, 40) &&
       isOptStr(data.notes, 1000) &&
       data.status is string && data.status in ['submitted', 'accepted', 'rejected'] &&
@@ -668,7 +674,9 @@ service cloud.firestore {
                 existing().supplierUid == request.auth.uid &&
                 incoming().status == 'submitted' &&
                 incoming().diff(existing()).affectedKeys().hasOnly([
-                  'unitPriceInr', 'totalPriceInr', 'leadTimeHours', 'availabilityStatus', 'notes', 'updatedAt'
+                  'unitPriceInr', 'confirmedQuantity', 'totalPriceInr', 'leadTimeHours',
+                  'availabilityStatus', 'availabilityConfirmation', 'availabilityConfirmedAt',
+                  'notes', 'updatedAt'
                 ])
               )
             )

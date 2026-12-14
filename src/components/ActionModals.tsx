@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { BellRing, Box, Camera, CheckCircle2, Clock, Factory, FileText, GitCompare, Loader2, Ruler, ShieldAlert, ShoppingCart, Wrench, X, Zap } from 'lucide-react';
+import { Box, Camera, CheckCircle2, Clock, Factory, FileText, GitCompare, Loader2, Ruler, ShieldAlert, ShoppingCart, Wrench, X, Zap } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useIndiq } from '../context/IndiqContext';
 import { useUserLocation } from '../context/LocationContext';
 import { MAHARASHTRA_DISTRICTS, MAHARASHTRA_INDUSTRIAL_AREAS } from '../data/maharashtraAreas';
-import { apiFetch } from '../lib/apiClient';
 import { computeFreshnessLabel } from '../lib/matchingEngine';
 import {
   INVENTORY_STATUS_LABELS,
@@ -346,26 +345,29 @@ export function PartDetailModal({
 export function CreateRfqModal({
   part,
   onClose,
-  onOpenAlertCenter,
 }: {
   part: CatalogPart;
   onClose: () => void;
   onOpenAlertCenter?: (part: CatalogPart, notes?: string) => void;
 }) {
   const { user, profile, handleGoogleSignIn, createNewRfq, notify } = useIndiq();
-  const initialDistrict = profile?.district || 'Nagpur';
-  const initialAreas = MAHARASHTRA_INDUSTRIAL_AREAS.filter((a) => a.district === initialDistrict);
+  const { district: detectedDistrict } = useUserLocation();
+  const resolvedDefaultDistrict =
+    profile?.district ||
+    (detectedDistrict && detectedDistrict !== 'All' ? detectedDistrict : MAHARASHTRA_DISTRICTS[0]);
+  const initialAreas = MAHARASHTRA_INDUSTRIAL_AREAS.filter(
+    (a) => a.district === resolvedDefaultDistrict
+  );
   const initialArea =
     (profile?.industrialArea && initialAreas.some((a) => a.name === profile.industrialArea)
       ? profile.industrialArea
-      : initialAreas[0]?.name) || 'MIHAN SEZ & Hingna MIDC';
+      : initialAreas[0]?.name) || `${resolvedDefaultDistrict} Industrial Belt`;
 
   const [quantity, setQuantity] = useState(Math.max(part.moq, 2));
   const [urgency, setUrgency] = useState<'standard' | 'urgent_24h' | 'breakdown_critical'>('breakdown_critical');
-  const [district, setDistrict] = useState(initialDistrict);
+  const [district, setDistrict] = useState(resolvedDefaultDistrict);
   const [industrialArea, setIndustrialArea] = useState(initialArea);
   const [notes, setNotes] = useState('');
-  const [broadcastWebhook, setBroadcastWebhook] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
   const areaOptions = MAHARASHTRA_INDUSTRIAL_AREAS.filter((a) => a.district === district);
@@ -377,7 +379,7 @@ export function CreateRfqModal({
     }
     setSubmitting(true);
     try {
-      const created = await createNewRfq({
+      await createNewRfq({
         partId: part.id,
         partSku: part.sku,
         partName: part.name,
@@ -389,59 +391,6 @@ export function CreateRfqModal({
         technicalNotes: notes,
         status,
       });
-
-      if (status === 'submitted' && broadcastWebhook && urgency !== 'standard') {
-        let savedPrefs: {
-          ntfyTopic?: string;
-          callmebotPhone?: string;
-          callmebotApiKey?: string;
-          textbeltPhone?: string;
-          customWebhookUrl?: string;
-        } = {};
-        try {
-          const raw = localStorage.getItem('indiq_free_webhook_prefs_v1');
-          if (raw) savedPrefs = JSON.parse(raw);
-        } catch {
-          // ignore
-        }
-
-        const channels: string[] = ['direct_links'];
-        if (savedPrefs.ntfyTopic) channels.push('ntfy');
-        if (savedPrefs.callmebotPhone && savedPrefs.callmebotApiKey) channels.push('callmebot_whatsapp');
-        if (savedPrefs.customWebhookUrl) channels.push('custom_webhook');
-
-        const matchedArea = MAHARASHTRA_INDUSTRIAL_AREAS.find((a) => a.name === industrialArea);
-        try {
-          const res = await apiFetch('/api/alerts/broadcast', {
-            method: 'POST',
-            body: JSON.stringify({
-              rfqNumber: created.rfqNumber,
-              factoryName: profile?.organizationName || user?.displayName || 'Maharashtra Plant',
-              partId: part.id,
-              partName: part.name,
-              partSku: part.sku,
-              category: part.category,
-              quantity,
-              urgency,
-              originAreaId: matchedArea?.id,
-              district,
-              radiusKm: 60,
-              technicalNotes: notes,
-              channels,
-              ...savedPrefs,
-            }),
-          });
-          if (res.ok) {
-            const bData = await res.json();
-            notify(
-              `Urgent alert broadcasted to ${bData.recipients?.length ?? 0} nearby ${district} suppliers.`,
-              'success'
-            );
-          }
-        } catch {
-          // RFQ itself succeeded; alert center remains available
-        }
-      }
 
       onClose();
     } catch (err) {
@@ -556,35 +505,6 @@ export function CreateRfqModal({
             className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 text-sm"
           />
         </div>
-
-        {urgency !== 'standard' && (
-          <div className="p-3.5 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 space-y-2 text-xs">
-            <label className="flex items-start gap-2 cursor-pointer text-amber-900 dark:text-amber-200 font-medium">
-              <input
-                type="checkbox"
-                checked={broadcastWebhook}
-                onChange={(e) => setBroadcastWebhook(e.target.checked)}
-                className="mt-0.5 rounded border-amber-400"
-              />
-              <span>
-                Automatically trigger free urgent webhook / WhatsApp / SMS alert broadcast to nearby {district} suppliers on submit.
-              </span>
-            </label>
-            {onOpenAlertCenter && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenAlertCenter(part, notes);
-                }}
-                className="inline-flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-semibold hover:underline pl-6 cursor-pointer"
-              >
-                <BellRing className="w-3.5 h-3.5" />
-                Configure free WhatsApp / SMS / ntfy.sh webhooks →
-              </button>
-            )}
-          </div>
-        )}
 
         {!user && (
           <p className="text-xs text-amber-700 dark:text-amber-400">

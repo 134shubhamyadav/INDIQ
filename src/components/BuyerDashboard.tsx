@@ -334,62 +334,91 @@ export function BuyerDashboard({
             Supplier Quotations Comparison ({quotations.length})
           </h1>
           <div className="grid grid-cols-1 gap-4">
-            {quotations.map((q) => (
-              <div
-                key={q.id}
-                className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col md:flex-row md:items-center justify-between gap-4"
-              >
-                <div className="space-y-1 text-xs">
-                  <div className="font-mono text-[#09090B] dark:text-[#B8F34A]">
-                    {q.rfqNumber} · Status: <strong className="uppercase">{q.status}</strong>
-                    {q.isDemo ? ' · DEMO' : ''}
-                  </div>
-                  <div className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
-                    {q.partName}
-                  </div>
-                  <div className="text-zinc-600 dark:text-zinc-300">
-                    Supplier: <strong>{q.supplierName}</strong> · Lead Time:{' '}
-                    <span className="font-mono">{q.leadTimeHours}h</span> · Valid until{' '}
-                    <span className="font-mono">{q.validUntil}</span>
-                  </div>
-                  {q.notes && <div className="text-zinc-500">{q.notes}</div>}
-                </div>
+            {quotations.map((q) => {
+              const isUnavailable =
+                q.availabilityConfirmation === 'unavailable' ||
+                q.availabilityStatus === 'out_of_stock';
+              const confirmationText =
+                q.availabilityConfirmation === 'full_stock'
+                  ? `Full qty confirmed (${q.confirmedQuantity ?? q.quantity}/${q.quantity})`
+                  : q.availabilityConfirmation === 'partial_stock'
+                    ? `Partial stock confirmed (${q.confirmedQuantity ?? 0}/${q.quantity})`
+                    : q.availabilityConfirmation === 'source_to_order'
+                      ? `Available after sourcing (${q.confirmedQuantity ?? q.quantity}/${q.quantity})`
+                      : q.availabilityConfirmation === 'unavailable'
+                        ? 'Currently unavailable'
+                        : INVENTORY_STATUS_LABELS[q.availabilityStatus];
+              const confirmationClass =
+                q.availabilityConfirmation === 'full_stock' ||
+                (!q.availabilityConfirmation && q.availabilityStatus === 'in_stock')
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : isUnavailable
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-amber-700 dark:text-amber-400';
 
-                <div className="flex flex-wrap items-center gap-4 shrink-0">
-                  <div className="text-right">
-                    <div className="font-mono text-lg font-bold text-[#09090B] dark:text-[#F4F4F2] tabular-nums">
-                      ₹{q.totalPriceInr.toLocaleString('en-IN')}
+              return (
+                <div
+                  key={q.id}
+                  className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1 text-xs">
+                    <div className="font-mono text-[#09090B] dark:text-[#B8F34A]">
+                      {q.rfqNumber} · Status: <strong className="uppercase">{q.status}</strong>
+                      {q.isDemo ? ' · DEMO' : ''}
                     </div>
-                    <div className="font-mono text-[11px] text-zinc-500">
-                      ₹{q.unitPriceInr.toLocaleString('en-IN')} × {q.quantity} qty
+                    <div className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
+                      {q.partName}
                     </div>
+                    <div className="text-zinc-600 dark:text-zinc-300">
+                      Supplier: <strong>{q.supplierName}</strong> · Lead Time:{' '}
+                      <span className="font-mono">{q.leadTimeHours}h</span> · Valid until{' '}
+                      <span className="font-mono">{q.validUntil}</span>
+                    </div>
+                    <div className={`font-mono font-semibold ${confirmationClass}`}>
+                      Availability: {confirmationText}
+                    </div>
+                    {q.notes && <div className="text-zinc-500">{q.notes}</div>}
                   </div>
-                  {q.status === 'submitted' && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={busyId === q.id}
-                        onClick={() => void handleAcceptQuote(q.id)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        Accept & Order
-                      </button>
-                      {!q.isDemo && (
+
+                  <div className="flex flex-wrap items-center gap-4 shrink-0">
+                    <div className="text-right">
+                      <div className="font-mono text-lg font-bold text-[#09090B] dark:text-[#F4F4F2] tabular-nums">
+                        {isUnavailable ? 'Unavailable' : `₹${q.totalPriceInr.toLocaleString('en-IN')}`}
+                      </div>
+                      <div className="font-mono text-[11px] text-zinc-500">
+                        {isUnavailable
+                          ? `Requested ${q.quantity} qty`
+                          : `₹${q.unitPriceInr.toLocaleString('en-IN')} × ${q.confirmedQuantity ?? q.quantity} qty`}
+                      </div>
+                    </div>
+                    {q.status === 'submitted' && (
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => void rejectQuotation(q.id)}
-                          className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-600 dark:text-zinc-300 cursor-pointer"
+                          disabled={busyId === q.id || isUnavailable}
+                          title={isUnavailable ? 'Supplier marked this item currently unavailable' : 'Accept quote and create procurement order'}
+                          onClick={() => void handleAcceptQuote(q.id)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
-                          <X className="w-3.5 h-3.5" />
-                          Reject
+                          <Check className="w-3.5 h-3.5" />
+                          Accept & Order
                         </button>
-                      )}
-                    </div>
-                  )}
+                        {!q.isDemo && (
+                          <button
+                            type="button"
+                            onClick={() => void rejectQuotation(q.id)}
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-semibold text-zinc-600 dark:text-zinc-300 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            Reject
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

@@ -134,10 +134,22 @@ export function MessyInventoryImporter({
     setDrafts((prev) => prev.filter((d) => d.id !== id));
   };
 
+  const isDraftPublishable = (d: MessyInventoryDraftItem) =>
+    Boolean(d.matchedPartId) &&
+    d.quantity > 0 &&
+    d.unitPriceInr > 0 &&
+    (d.confirmedBySupplier ?? (d.warnings.length === 0 && !d.needsManualMatch && !d.priceMissing));
+
+  const readyDrafts = drafts.filter(isDraftPublishable);
+  const reviewPendingCount = drafts.length - readyDrafts.length;
+
   const handlePublish = async () => {
-    const valid = drafts.filter((d) => d.matchedPartId && d.quantity > 0);
+    const valid = drafts.filter(isDraftPublishable);
     if (valid.length === 0) {
-      notify('Confirm at least one matched part with quantity > 0 before publishing.', 'warning');
+      notify(
+        'Select a catalog SKU, enter a unit rate (> ₹0), and confirm any flagged rows before publishing.',
+        'warning'
+      );
       return;
     }
 
@@ -169,10 +181,10 @@ export function MessyInventoryImporter({
           saved++;
         }
         setPublishedCount(saved);
-        setDrafts([]);
+        setDrafts((prev) => prev.filter((d) => !valid.some((v) => v.id === d.id)));
         onPublished?.(saved);
       } else {
-        // Frictionless hackathon live-session publishing when not signed into Google
+        // Frictionless live-session publishing when not signed into Google
         const now = new Date().toISOString();
         const sessionRecords: InventoryRecord[] = valid
           .map((item, idx) => {
@@ -206,7 +218,7 @@ export function MessyInventoryImporter({
 
         addSessionDemoInventory(sessionRecords);
         setPublishedCount(sessionRecords.length);
-        setDrafts([]);
+        setDrafts((prev) => prev.filter((d) => !valid.some((v) => v.id === d.id)));
         onPublished?.(sessionRecords.length);
       }
     } catch (err) {
@@ -414,18 +426,23 @@ export function MessyInventoryImporter({
           <div className="space-y-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="text-xs font-semibold text-[#09090B] dark:text-[#F4F4F2]">
-                Verify Extracted Stock Lines ({drafts.length}) — edit any quantity, rate, or SKU before publishing
+                Verify Extracted Stock Lines ({readyDrafts.length}/{drafts.length} ready)
+                {reviewPendingCount > 0 && (
+                  <span className="ml-2 text-amber-700 dark:text-amber-400 font-normal">
+                    · {reviewPendingCount} line(s) require SKU, price, or confirmation before publishing
+                  </span>
+                )}
               </div>
               <button
                 type="button"
-                disabled={publishing}
+                disabled={publishing || readyDrafts.length === 0}
                 onClick={() => void handlePublish()}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#B8F34A] text-[#09090B] text-xs font-bold hover:brightness-95 transition cursor-pointer disabled:opacity-60"
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-bold hover:opacity-90 transition cursor-pointer disabled:opacity-45"
               >
                 {publishing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                 {user
-                  ? `Publish ${drafts.length} Line(s) to Firestore`
-                  : `Publish ${drafts.length} Line(s) to Live Cluster Pool`}
+                  ? `Publish ${readyDrafts.length} Confirmed Line(s)`
+                  : `Publish ${readyDrafts.length} Confirmed Line(s) to Live Pool`}
               </button>
             </div>
 
@@ -437,115 +454,168 @@ export function MessyInventoryImporter({
                     <th className="px-3 py-2.5">Matched Catalog Part</th>
                     <th className="px-3 py-2.5 w-20">Qty</th>
                     <th className="px-3 py-2.5 w-28">Rate (₹)</th>
-                    <th className="px-3 py-2.5 w-28">Rack / Bin</th>
-                    <th className="px-3 py-2.5 w-24">Surplus</th>
+                    <th className="px-3 py-2.5 w-32">Condition</th>
+                    <th className="px-3 py-2.5 w-24">Confirm</th>
                     <th className="px-3 py-2.5 w-16 text-right">Match</th>
                     <th className="px-2 py-2.5 w-8"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                  {drafts.map((row) => (
-                    <tr key={row.id} className="align-top">
-                      <td className="px-3 py-2.5 max-w-[220px]">
-                        <div className="font-mono text-[11px] text-zinc-700 dark:text-zinc-300 break-words">
-                          {row.rawLine}
-                        </div>
-                        {row.warnings.length > 0 && (
-                          <div className="text-[10px] text-amber-700 dark:text-amber-400 mt-1">
-                            {row.warnings[0]}
+                  {drafts.map((row) => {
+                    const rowReady = isDraftPublishable(row);
+                    const needsPrice = row.unitPriceInr <= 0;
+                    const needsSku = !row.matchedPartId;
+                    return (
+                      <tr
+                        key={row.id}
+                        className={`align-top ${
+                          !rowReady ? 'bg-amber-50/40 dark:bg-amber-950/15' : ''
+                        }`}
+                      >
+                        <td className="px-3 py-2.5 max-w-[220px]">
+                          <div className="font-mono text-[11px] text-zinc-700 dark:text-zinc-300 break-words">
+                            {row.rawLine}
                           </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 min-w-[230px]">
-                        <select
-                          value={row.matchedPartId ?? ''}
-                          onChange={(e) => {
-                            const nextPart = catalogParts.find((p) => p.id === e.target.value);
-                            if (nextPart) {
-                              updateDraft(row.id, {
-                                matchedPartId: nextPart.id,
-                                matchedPartSku: nextPart.sku,
-                                matchedPartName: nextPart.name,
-                                category: nextPart.category,
-                              });
-                            }
-                          }}
-                          className="w-full px-2 py-1.5 rounded bg-[#F4F4F2]/70 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 text-xs text-[#09090B] dark:text-[#F4F4F2]"
-                        >
-                          {catalogParts.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.sku} · {p.name}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <input
-                          type="number"
-                          min={1}
-                          value={row.quantity}
-                          onChange={(e) =>
-                            updateDraft(row.id, { quantity: Math.max(1, Number(e.target.value) || 1) })
-                          }
-                          className="w-16 px-2 py-1.5 rounded bg-[#F4F4F2]/70 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 font-mono tabular-nums text-[#09090B] dark:text-[#F4F4F2]"
-                        />
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <input
-                          type="number"
-                          min={0}
-                          value={row.unitPriceInr}
-                          onChange={(e) =>
-                            updateDraft(row.id, {
-                              unitPriceInr: Math.max(0, Number(e.target.value) || 0),
-                            })
-                          }
-                          className="w-24 px-2 py-1.5 rounded bg-[#F4F4F2]/70 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 font-mono tabular-nums text-[#09090B] dark:text-[#F4F4F2]"
-                        />
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <input
-                          type="text"
-                          value={row.shelfLocation}
-                          onChange={(e) => updateDraft(row.id, { shelfLocation: e.target.value })}
-                          placeholder="Rack A2"
-                          className="w-24 px-2 py-1.5 rounded bg-[#F4F4F2]/70 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 font-mono text-[11px] text-[#09090B] dark:text-[#F4F4F2]"
-                        />
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <label className="inline-flex items-center gap-1.5 cursor-pointer pt-1">
+                          {row.warnings.length > 0 && (
+                            <div className="text-[10px] text-amber-700 dark:text-amber-400 mt-1 space-y-0.5">
+                              {row.warnings.slice(0, 2).map((w, idx) => (
+                                <div key={idx}>{w}</div>
+                              ))}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 min-w-[230px]">
+                          <select
+                            value={row.matchedPartId ?? ''}
+                            onChange={(e) => {
+                              const nextPart = catalogParts.find((p) => p.id === e.target.value);
+                              if (nextPart) {
+                                updateDraft(row.id, {
+                                  matchedPartId: nextPart.id,
+                                  matchedPartSku: nextPart.sku,
+                                  matchedPartName: nextPart.name,
+                                  category: nextPart.category,
+                                  needsManualMatch: false,
+                                });
+                              } else {
+                                updateDraft(row.id, {
+                                  matchedPartId: null,
+                                  matchedPartSku: 'UNMATCHED',
+                                  needsManualMatch: true,
+                                  confirmedBySupplier: false,
+                                });
+                              }
+                            }}
+                            className={`w-full px-2 py-1.5 rounded bg-[#F4F4F2]/70 dark:bg-[#09090B] border text-xs text-[#09090B] dark:text-[#F4F4F2] ${
+                              needsSku
+                                ? 'border-amber-500 dark:border-amber-400'
+                                : 'border-zinc-200 dark:border-zinc-800'
+                            }`}
+                          >
+                            <option value="">-- Select matching catalog SKU --</option>
+                            {catalogParts.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.sku} · {p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-3 py-2.5">
                           <input
-                            type="checkbox"
-                            checked={row.isSurplus}
-                            onChange={(e) => updateDraft(row.id, { isSurplus: e.target.checked })}
-                            className="rounded border-zinc-300"
+                            type="number"
+                            min={1}
+                            value={row.quantity}
+                            onChange={(e) =>
+                              updateDraft(row.id, { quantity: Math.max(1, Number(e.target.value) || 1) })
+                            }
+                            className="w-16 px-2 py-1.5 rounded bg-[#F4F4F2]/70 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 font-mono tabular-nums text-[#09090B] dark:text-[#F4F4F2]"
                           />
-                          <span className="text-[11px] text-zinc-600 dark:text-zinc-400">Surplus</span>
-                        </label>
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono tabular-nums">
-                        <span
-                          className={
-                            row.confidence >= 70
-                              ? 'text-emerald-700 dark:text-[#B8F34A] font-semibold'
-                              : 'text-amber-700 dark:text-amber-400'
-                          }
-                        >
-                          {row.confidence}%
-                        </span>
-                      </td>
-                      <td className="px-2 py-2.5">
-                        <button
-                          type="button"
-                          onClick={() => removeDraft(row.id)}
-                          aria-label="Remove row"
-                          className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="number"
+                            min={0}
+                            value={row.unitPriceInr || ''}
+                            placeholder="Enter ₹"
+                            onChange={(e) => {
+                              const val = Math.max(0, Number(e.target.value) || 0);
+                              updateDraft(row.id, {
+                                unitPriceInr: val,
+                                priceMissing: val <= 0,
+                              });
+                            }}
+                            className={`w-24 px-2 py-1.5 rounded bg-[#F4F4F2]/70 dark:bg-[#09090B] border font-mono tabular-nums text-[#09090B] dark:text-[#F4F4F2] ${
+                              needsPrice
+                                ? 'border-amber-500 dark:border-amber-400'
+                                : 'border-zinc-200 dark:border-zinc-800'
+                            }`}
+                          />
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <select
+                            value={row.surplusCondition}
+                            onChange={(e) => {
+                              const cond = e.target.value as MessyInventoryDraftItem['surplusCondition'];
+                              updateDraft(row.id, {
+                                surplusCondition: cond,
+                                isSurplus: cond !== 'unused_sealed' ? true : row.isSurplus,
+                              });
+                            }}
+                            className="w-32 px-2 py-1.5 rounded bg-[#F4F4F2]/70 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 text-[11px] text-[#09090B] dark:text-[#F4F4F2]"
+                          >
+                            <option value="unused_sealed">New / Sealed</option>
+                            <option value="unused_open_box">Unused Open Box</option>
+                            <option value="oem_overstock">OEM Overstock</option>
+                            <option value="refurbished">Refurbished</option>
+                            <option value="used">Used / Salvage</option>
+                          </select>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer pt-1">
+                            <input
+                              type="checkbox"
+                              disabled={needsSku || needsPrice}
+                              checked={Boolean(row.confirmedBySupplier) && !needsSku && !needsPrice}
+                              onChange={(e) =>
+                                updateDraft(row.id, { confirmedBySupplier: e.target.checked })
+                              }
+                              className="rounded border-zinc-300"
+                            />
+                            <span
+                              className={`text-[11px] font-medium ${
+                                rowReady
+                                  ? 'text-emerald-700 dark:text-[#B8F34A]'
+                                  : 'text-amber-700 dark:text-amber-400'
+                              }`}
+                            >
+                              {needsSku ? 'Pick SKU' : needsPrice ? 'Add ₹' : rowReady ? 'Ready' : 'Confirm'}
+                            </span>
+                          </label>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono tabular-nums">
+                          <span
+                            className={
+                              row.confidence >= 70
+                                ? 'text-emerald-700 dark:text-[#B8F34A] font-semibold'
+                                : 'text-amber-700 dark:text-amber-400'
+                            }
+                          >
+                            {row.confidence}%
+                          </span>
+                        </td>
+                        <td className="px-2 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => removeDraft(row.id)}
+                            aria-label="Remove row"
+                            className="p-1 text-zinc-400 hover:text-red-500 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

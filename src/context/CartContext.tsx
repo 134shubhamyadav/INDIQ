@@ -38,6 +38,27 @@ export function computeCartSummary(items: ProcurementCartItem[]) {
   return { totalLines, totalUnits, estimatedSubtotalInr };
 }
 
+export interface CartRfqFailure {
+  itemId: string;
+  partName: string;
+  reason: string;
+}
+
+export interface CartRfqSubmissionResult {
+  submittedCount: number;
+  rfqNumbers: string[];
+  succeededItemIds: string[];
+  failedItems: CartRfqFailure[];
+}
+
+export function retainFailedCartItems(
+  currentItems: ProcurementCartItem[],
+  succeededItemIds: string[]
+): ProcurementCartItem[] {
+  const succeededSet = new Set(succeededItemIds);
+  return currentItems.filter((item) => !succeededSet.has(item.id));
+}
+
 interface CartContextValue {
   items: ProcurementCartItem[];
   savedForLater: ProcurementCartItem[];
@@ -69,10 +90,9 @@ interface CartContextValue {
   removeSavedItem: (itemId: string) => void;
   clearCart: () => void;
   submittingCartRfq: boolean;
-  submitCartAsRfqs: (urgency: 'standard' | 'urgent_24h' | 'breakdown_critical') => Promise<{
-    submittedCount: number;
-    rfqNumbers: string[];
-  }>;
+  submitCartAsRfqs: (
+    urgency: 'standard' | 'urgent_24h' | 'breakdown_critical'
+  ) => Promise<CartRfqSubmissionResult>;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -105,6 +125,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [submittingCartRfq, setSubmittingCartRfq] = useState(false);
 
   const syncedUidRef = useRef<string | null>(null);
+  const submittingRef = useRef(false);
 
   // Sync default district from user profile or active demo account
   useEffect(() => {
@@ -325,43 +346,61 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const submitCartAsRfqs: CartContextValue['submitCartAsRfqs'] = useCallback(
     async (urgency) => {
-      if (items.length === 0) {
-        return { submittedCount: 0, rfqNumbers: [] };
+      if (items.length === 0 || submittingRef.current) {
+        return { submittedCount: 0, rfqNumbers: [], succeededItemIds: [], failedItems: [] };
       }
       if (!user && !isDemoMode) {
         notify('Sign in or activate a Demo Sandbox role to submit multi-line RFQs.', 'warning');
-        return { submittedCount: 0, rfqNumbers: [] };
+        return { submittedCount: 0, rfqNumbers: [], succeededItemIds: [], failedItems: [] };
       }
 
+      submittingRef.current = true;
       setSubmittingCartRfq(true);
       const rfqNumbers: string[] = [];
+      const succeededItemIds: string[] = [];
+      const failedItems: CartRfqFailure[] = [];
+
+      const safeDistrict = deliveryDistrict.trim() || 'Ahilyanagar';
+      const safeArea = deliveryIndustrialArea.trim() || `${safeDistrict} Industrial Area`;
+      const snapshot = [...items];
+
       try {
         if (user) {
-          for (const item of items) {
-            const created = await createNewRfq({
-              partId: item.partId,
-              partSku: item.partSku,
-              partName: item.partName,
-              category: item.category,
-              quantity: item.quantity,
-              urgency,
-              targetDistrict: deliveryDistrict || 'Nagpur',
-              targetIndustrialArea: deliveryIndustrialArea || 'Hingna MIDC',
-              technicalNotes: [
-                item.preferredSupplierName ? `Preferred supplier: ${item.preferredSupplierName}.` : '',
-                item.notes || 'Submitted via INDIQ 2.0 B2B Procurement Cart.',
-              ]
-                .filter(Boolean)
-                .join(' '),
-              status: 'submitted',
-            });
-            rfqNumbers.push(created.rfqNumber);
+          for (const item of snapshot) {
+            try {
+              const created = await createNewRfq({
+                partId: item.partId,
+                partSku: item.partSku,
+                partName: item.partName,
+                category: item.category,
+                quantity: Math.max(1, item.quantity),
+                urgency,
+                targetDistrict: safeDistrict,
+                targetIndustrialArea: safeArea,
+                technicalNotes: [
+                  item.preferredSupplierName ? `Preferred supplier: ${item.preferredSupplierName}.` : '',
+                  item.notes || 'Submitted via INDIQ Procurement Cart.',
+                ]
+                  .filter(Boolean)
+                  .join(' '),
+                status: 'submitted',
+              });
+              rfqNumbers.push(created.rfqNumber);
+              succeededItemIds.push(item.id);
+            } catch (err) {
+              failedItems.push({
+                itemId: item.id,
+                partName: item.partName,
+                reason: err instanceof Error ? err.message : 'Submission failed — retry this line.',
+              });
+            }
           }
         } else {
           // Isolated Demo Sandbox multi-line RFQ simulation (does not touch production Firestore)
           const year = new Date().getFullYear();
-          items.forEach((_, idx) => {
+          snapshot.forEach((item, idx) => {
             rfqNumbers.push(`RFQ-DEMO-${year}-${String(Date.now() + idx).slice(-4)}`);
+            succeededItemIds.push(item.id);
           });
           notify(
             `Demo Sandbox: Submitted ${rfqNumbers.length} multi-line RFQ(s) for ${activeDemoAccount?.organizationName ?? 'Demo Org'} (${rfqNumbers.join(', ')}).`,
@@ -369,9 +408,35 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           );
         }
 
-        clearCart();
-        return { submittedCount: rfqNumbers.length, rfqNumbers };
+        // Remove ONLY lines that actually succeeded; keep failed lines in cart for one-click retry
+        if (succeededItemIds.length > 0) {
+          setItems((prev) => {
+            const remaining = retainFailedCartItems(prev, succeededItemIds);
+            persistCloud(remaining);
+            return remaining;
+          });
+        }
+
+        if (failedItems.length > 0 && succeededItemIds.length > 0) {
+          notify(
+            `${succeededItemIds.length} RFQ(s) submitted; ${failedItems.length} line(s) failed and remain in cart for retry.`,
+            'warning'
+          );
+        } else if (failedItems.length > 0) {
+          notify(
+            `Could not submit ${failedItems.length} cart line(s). Review error details and retry.`,
+            'error'
+          );
+        }
+
+        return {
+          submittedCount: rfqNumbers.length,
+          rfqNumbers,
+          succeededItemIds,
+          failedItems,
+        };
       } finally {
+        submittingRef.current = false;
         setSubmittingCartRfq(false);
       }
     },
@@ -384,7 +449,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       deliveryDistrict,
       deliveryIndustrialArea,
       activeDemoAccount?.organizationName,
-      clearCart,
+      persistCloud,
     ]
   );
 

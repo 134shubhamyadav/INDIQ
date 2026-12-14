@@ -5,12 +5,14 @@ import type {
   CatalogPart,
   CompatibilityConfidence,
   InventoryRecord,
+  InventoryStatus,
   MatchBreakdownItem,
   NearbySupplierOffer,
   ParsedSearchIntent,
   PartCategory,
   PartMatchResult,
   PlantDepartment,
+  StockFreshnessState,
   SupplierProfile,
 } from '../types/indiq';
 
@@ -109,13 +111,74 @@ const CATEGORY_HINTS: Array<{ category: PartCategory; terms: string[] }> = [
   { category: 'Machine Accessories', terms: ['hiwin', 'hgh20', 'hgh25', 'ballscrew', 'sfu1605', 'er32', 'bt40', 'collet', 'rotary union', 'vibration mount'] },
 ];
 
-export function computeFreshnessLabel(isoDate: string): string {
+export interface StockFreshnessInfo {
+  state: StockFreshnessState;
+  label: string;
+  ageDays: number | null;
+  rankPenalty: number;
+}
+
+export function computeStockFreshness(
+  isoDate: string | undefined | null,
+  status?: InventoryStatus,
+  quantity?: number
+): StockFreshnessInfo {
+  if (status === 'out_of_stock' || (typeof quantity === 'number' && quantity <= 0)) {
+    return {
+      state: 'out_of_stock',
+      label: 'Out of stock',
+      ageDays: null,
+      rankPenalty: 4,
+    };
+  }
+  if (status === 'availability_unknown' || !isoDate) {
+    return {
+      state: 'unknown',
+      label: 'Availability unverified',
+      ageDays: null,
+      rankPenalty: 2,
+    };
+  }
   const then = new Date(isoDate).getTime();
-  if (Number.isNaN(then)) return 'Date unverified';
+  if (Number.isNaN(then)) {
+    return {
+      state: 'unknown',
+      label: 'Availability unverified',
+      ageDays: null,
+      rankPenalty: 2,
+    };
+  }
   const diffDays = Math.max(0, Math.round((Date.now() - then) / (1000 * 60 * 60 * 24)));
-  if (diffDays <= 3) return `Confirmed ${diffDays === 0 ? 'today' : `${diffDays}d ago`}`;
-  if (diffDays <= 14) return `Confirmed ${diffDays}d ago`;
-  return `Stale (${diffDays}d ago — re-verify)`;
+  if (diffDays <= 3) {
+    return {
+      state: 'confirmed_recently',
+      label: diffDays === 0 ? 'Confirmed today' : `Confirmed ${diffDays}d ago`,
+      ageDays: diffDays,
+      rankPenalty: 0,
+    };
+  }
+  if (diffDays <= 14) {
+    return {
+      state: 'needs_confirmation',
+      label: `Needs confirmation (${diffDays}d ago)`,
+      ageDays: diffDays,
+      rankPenalty: 1,
+    };
+  }
+  return {
+    state: 'stale',
+    label: `Stale (${diffDays}d ago — confirm before pickup)`,
+    ageDays: diffDays,
+    rankPenalty: 2,
+  };
+}
+
+export function computeFreshnessLabel(
+  isoDate: string,
+  status?: InventoryStatus,
+  quantity?: number
+): string {
+  return computeStockFreshness(isoDate, status, quantity).label;
 }
 
 function getTrigrams(text: string): Set<string> {
@@ -251,8 +314,8 @@ export function parseQueryDeterministically(rawQuery: string): ParsedSearchInten
   const voltMatch = lower.match(/\b(24v|230v|415v|220v)\b/i);
   if (voltMatch) detectedSpecs.voltage = voltMatch[1].toUpperCase();
 
-  if (/\b2rs\b|\brubber\s*seal\b/i.test(lower)) detectedSpecs.sealType = '2RS';
-  if (/\bzz\b|\b2z\b|\bshielded\b/i.test(lower)) detectedSpecs.sealType = 'ZZ';
+  if (/(?:\b|[-_\d])2rs[h]?\b|\brubber\s*seal\b/i.test(lower)) detectedSpecs.sealType = '2RS';
+  if (/(?:\b|[-_\d])(?:zz|2z)\b|\bmetal\s*shield|\bshielded\b/i.test(lower)) detectedSpecs.sealType = 'ZZ';
   if (/\bc3\b/i.test(lower)) detectedSpecs.clearance = 'C3';
   if (/\bviton\b|\bfkm\b/i.test(lower)) detectedSpecs.material = 'FKM (Viton)';
   if (/\bss316\b/i.test(lower)) detectedSpecs.material = 'SS316';
@@ -421,14 +484,38 @@ export function runMultiStagePartMatching(options: {
 
     // Spec sub-checks: Seal Type, Clearance, kW, Voltage, Material
     if (intent.detectedSpecs.sealType) {
+      const requestedSeal = intent.detectedSpecs.sealType.toLowerCase();
       const actualSeal = String(specs.sealType ?? '');
-      if (actualSeal.toLowerCase().includes(intent.detectedSpecs.sealType.toLowerCase())) {
+      const partSealText = `${actualSeal} ${part.mpn} ${part.name}`.toLowerCase();
+      const actualIs2rs = /2rs|rubber\s*seal/.test(partSealText);
+      const actualIsZz = /\bzz\b|2z|metal\s*shield/.test(partSealText);
+      const sealMatches =
+        (requestedSeal === '2rs' && actualIs2rs) ||
+        (requestedSeal === 'zz' && actualIsZz) ||
+        (actualSeal !== '' && actualSeal.toLowerCase().includes(requestedSeal));
+      const explicitSealConflict =
+        (requestedSeal === '2rs' && actualIsZz && !actualIs2rs) ||
+        (requestedSeal === 'zz' && actualIs2rs && !actualIsZz) ||
+        (actualSeal !== '' && !sealMatches);
+
+      if (sealMatches) {
         score = Math.min(100, score + 6);
-        matchingSpecs.push({ attribute: 'Seal / Shield', requested: intent.detectedSpecs.sealType, actual: actualSeal, status: 'match' });
-      } else if (actualSeal) {
-        differences.push({ attribute: 'Seal / Shield', requested: intent.detectedSpecs.sealType, actual: actualSeal, status: 'difference' });
-        if (confidence === 'exact_verified') confidence = 'dimensional_match_verify_seal';
-        score = Math.max(score - 5, 0);
+        matchingSpecs.push({
+          attribute: 'Seal / Shield',
+          requested: intent.detectedSpecs.sealType,
+          actual: actualSeal || intent.detectedSpecs.sealType,
+          status: 'match',
+        });
+      } else if (explicitSealConflict) {
+        differences.push({
+          attribute: 'Seal / Shield',
+          requested: intent.detectedSpecs.sealType,
+          actual: actualSeal || (actualIsZz ? 'ZZ (Metal Shield)' : actualIs2rs ? '2RS (Rubber Seal)' : 'Different seal'),
+          status: 'difference',
+        });
+        confidence = 'dimensional_match_verify_seal';
+        score = Math.min(score, 82);
+        score = Math.max(score - 14, 0);
       }
     } else if (part.category === 'Bearings' && specs.sealType) {
       missingInfo.push(`Seal preference (2RS rubber vs ZZ metal shield) not specified — catalog item is ${specs.sealType}`);
@@ -442,6 +529,7 @@ export function runMultiStagePartMatching(options: {
       } else if (actualClr) {
         differences.push({ attribute: 'Radial Clearance', requested: intent.detectedSpecs.clearance, actual: actualClr, status: 'difference' });
         confidence = 'functional_alternative_review';
+        score = Math.max(score - 10, 0);
       }
     } else if (part.category === 'Bearings' && specs.clearance) {
       missingInfo.push(`Radial clearance (CN vs C3) not specified — verify motor operating temperature`);
@@ -514,7 +602,7 @@ export function runMultiStagePartMatching(options: {
 
     if (qNorm && score < 24) continue;
 
-    // Build nearby Maharashtra supplier offers sorted by distance + stock availability
+    // Build nearby Maharashtra supplier offers sorted by freshness/stock availability, then distance, then price
     const partInv = inventory.filter((i) => i.partId === part.id);
     const offers: NearbySupplierOffer[] = partInv
       .map((inv) => {
@@ -523,6 +611,7 @@ export function runMultiStagePartMatching(options: {
           refLat !== undefined && refLng !== undefined && sup
             ? haversineDistanceKm(refLat, refLng, sup.lat, sup.lng)
             : null;
+        const freshness = computeStockFreshness(inv.lastConfirmedAt, inv.status, inv.quantity);
         return {
           inventoryId: inv.id,
           supplierId: inv.supplierId,
@@ -539,16 +628,21 @@ export function runMultiStagePartMatching(options: {
           isSurplus: inv.isSurplus,
           verificationLevel: sup?.verificationLevel ?? 2,
           lastConfirmedAt: inv.lastConfirmedAt,
-          freshnessLabel: computeFreshnessLabel(inv.lastConfirmedAt),
+          freshnessLabel: freshness.label,
+          freshnessState: freshness.state,
           isDemo: inv.isDemo,
         };
       })
       .filter((o) => !options.districtFilter || options.districtFilter === 'All' || o.district === options.districtFilter)
       .sort((a, b) => {
-        // Prioritize in-stock and nearby distance
-        const aStock = a.status === 'in_stock' ? 0 : a.status === 'low_stock' ? 1 : 2;
-        const bStock = b.status === 'in_stock' ? 0 : b.status === 'low_stock' ? 1 : 2;
-        if (aStock !== bStock) return aStock - bStock;
+        // Freshness & stock tier first so stale or out-of-stock records never outrank recently confirmed stock
+        const aFresh = computeStockFreshness(a.lastConfirmedAt, a.status, a.quantity).rankPenalty;
+        const bFresh = computeStockFreshness(b.lastConfirmedAt, b.status, b.quantity).rankPenalty;
+        const aStock = a.status === 'in_stock' ? 0 : a.status === 'low_stock' ? 1 : a.status === 'on_request' ? 2 : 3;
+        const bStock = b.status === 'in_stock' ? 0 : b.status === 'low_stock' ? 1 : b.status === 'on_request' ? 2 : 3;
+        const aScore = aFresh * 10 + aStock;
+        const bScore = bFresh * 10 + bStock;
+        if (aScore !== bScore) return aScore - bScore;
         if (a.distanceKm !== null && b.distanceKm !== null) return a.distanceKm - b.distanceKm;
         return a.unitPriceInr - b.unitPriceInr;
       });

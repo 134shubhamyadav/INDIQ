@@ -28,6 +28,7 @@ import {
   type InventoryStatus,
   type PartCategory,
   type RfqRecord,
+  type SupplierAvailabilityConfirmation,
 } from '../types/indiq';
 import { AuthOnboardingView } from './AuthOnboardingView';
 import { MessyInventoryImporter } from './MessyInventoryImporter';
@@ -102,6 +103,10 @@ export function SupplierDashboard({
   const [quotingRfq, setQuotingRfq] = useState<RfqRecord | null>(null);
   const [quoteUnitPrice, setQuoteUnitPrice] = useState(500);
   const [quoteLeadHours, setQuoteLeadHours] = useState(8);
+  const [quoteAvailability, setQuoteAvailability] =
+    useState<SupplierAvailabilityConfirmation>('full_stock');
+  const [quoteConfirmedQty, setQuoteConfirmedQty] = useState(1);
+  const [quoteValidDays, setQuoteValidDays] = useState(7);
   const [quoteNotes, setQuoteNotes] = useState('');
   const [submittingQuote, setSubmittingQuote] = useState(false);
 
@@ -268,23 +273,44 @@ export function SupplierDashboard({
       const u = await handleGoogleSignIn();
       if (!u) return;
     }
+    const availabilityStatusMap: Record<SupplierAvailabilityConfirmation, InventoryStatus> = {
+      full_stock: 'in_stock',
+      partial_stock: 'low_stock',
+      source_to_order: 'on_request',
+      unavailable: 'out_of_stock',
+    };
+    const effectiveQty =
+      quoteAvailability === 'unavailable'
+        ? 0
+        : quoteAvailability === 'partial_stock'
+          ? Math.max(1, Math.min(quotingRfq.quantity, quoteConfirmedQty || 1))
+          : quotingRfq.quantity;
+
     setSubmittingQuote(true);
     try {
-      const validUntil = new Date(Date.now() + 7 * 86400 * 1000).toISOString().slice(0, 10);
+      const validUntil = new Date(Date.now() + Math.max(1, quoteValidDays) * 86400 * 1000)
+        .toISOString()
+        .slice(0, 10);
       await submitNewQuotation({
         rfqId: quotingRfq.id,
         rfqNumber: quotingRfq.rfqNumber,
+        partId: quotingRfq.partId,
+        partSku: quotingRfq.partSku,
         partName: quotingRfq.partName,
         buyerUid: quotingRfq.buyerUid,
-        unitPriceInr: quoteUnitPrice,
-        quantity: quotingRfq.quantity,
-        leadTimeHours: quoteLeadHours,
-        availabilityStatus: 'in_stock',
+        unitPriceInr: quoteAvailability === 'unavailable' ? 0 : quoteUnitPrice,
+        quantity: quoteAvailability === 'unavailable' ? quotingRfq.quantity : effectiveQty,
+        confirmedQuantity: effectiveQty,
+        leadTimeHours: quoteAvailability === 'unavailable' ? 0 : quoteLeadHours,
+        availabilityStatus: availabilityStatusMap[quoteAvailability],
+        availabilityConfirmation: quoteAvailability,
+        availabilityConfirmedAt: new Date().toISOString(),
         validUntil,
         notes: quoteNotes,
       });
       setQuotingRfq(null);
       setQuoteNotes('');
+      setQuoteAvailability('full_stock');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to submit quotation.', 'error');
     } finally {
@@ -768,7 +794,14 @@ export function SupplierDashboard({
                     {q.isDemo ? ' · DEMO' : ''}
                   </div>
                   <div className="text-zinc-500 font-mono">
-                    {q.supplierName} · ₹{q.unitPriceInr.toLocaleString('en-IN')} × {q.quantity} · Lead {q.leadTimeHours}h
+                    {q.supplierName} · ₹{q.unitPriceInr.toLocaleString('en-IN')} × {q.confirmedQuantity ?? q.quantity} · Lead {q.leadTimeHours}h ·{' '}
+                    {q.availabilityConfirmation === 'partial_stock'
+                      ? 'Partial stock confirmed'
+                      : q.availabilityConfirmation === 'source_to_order'
+                        ? 'Available after sourcing'
+                        : q.availabilityConfirmation === 'unavailable'
+                          ? 'Currently unavailable'
+                          : INVENTORY_STATUS_LABELS[q.availabilityStatus]}
                   </div>
                 </div>
                 <div className="text-right">
@@ -881,36 +914,115 @@ export function SupplierDashboard({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div>
-                <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
-                  Unit Price (INR)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={quoteUnitPrice}
-                  onChange={(e) => setQuoteUnitPrice(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
-                  Dispatch Lead Time (hrs)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={quoteLeadHours}
-                  onChange={(e) => setQuoteLeadHours(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
-                />
-              </div>
+            <div className="space-y-1.5 text-xs">
+              <label className="block font-semibold text-zinc-600 dark:text-zinc-400">
+                Explicit Stock Availability Confirmation
+              </label>
+              <select
+                value={quoteAvailability}
+                onChange={(e) => {
+                  const next = e.target.value as SupplierAvailabilityConfirmation;
+                  setQuoteAvailability(next);
+                  if (next === 'partial_stock') {
+                    setQuoteConfirmedQty(Math.max(1, Math.floor(quotingRfq.quantity / 2)));
+                  } else if (next === 'unavailable') {
+                    setQuoteConfirmedQty(0);
+                  } else {
+                    setQuoteConfirmedQty(quotingRfq.quantity);
+                  }
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-medium text-[#09090B] dark:text-[#F4F4F2]"
+              >
+                <option value="full_stock">Full quantity available in ready stock ({quotingRfq.quantity} units)</option>
+                <option value="partial_stock">Partial quantity available now (enter confirmed qty)</option>
+                <option value="source_to_order">Available after sourcing / order-in</option>
+                <option value="unavailable">Currently unavailable (decline stock)</option>
+              </select>
             </div>
+
+            {quoteAvailability === 'partial_stock' && (
+              <div className="text-xs">
+                <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                  Confirmed Ready Quantity (Requested: {quotingRfq.quantity})
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={quotingRfq.quantity}
+                  required
+                  value={quoteConfirmedQty}
+                  onChange={(e) =>
+                    setQuoteConfirmedQty(
+                      Math.max(1, Math.min(quotingRfq.quantity, Number(e.target.value) || 1))
+                    )
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                />
+              </div>
+            )}
+
+            {quoteAvailability !== 'unavailable' && (
+              <div className="grid grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Unit Price (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={quoteUnitPrice}
+                    onChange={(e) => setQuoteUnitPrice(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Lead Time (hrs)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={quoteLeadHours}
+                    onChange={(e) => setQuoteLeadHours(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Valid (days)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    required
+                    value={quoteValidDays}
+                    onChange={(e) => setQuoteValidDays(Math.max(1, Math.min(60, Number(e.target.value) || 7)))}
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="text-xs font-mono text-zinc-600 dark:text-zinc-300">
-              Total Quote Value: <strong>₹{(quoteUnitPrice * quotingRfq.quantity).toLocaleString('en-IN')}</strong>
+              {quoteAvailability === 'unavailable' ? (
+                <span className="text-amber-700 dark:text-amber-400">
+                  Buyer will be notified that stock is currently unavailable.
+                </span>
+              ) : (
+                <>
+                  Total Quote Value:{' '}
+                  <strong>
+                    ₹
+                    {(
+                      quoteUnitPrice *
+                      (quoteAvailability === 'partial_stock' ? quoteConfirmedQty : quotingRfq.quantity)
+                    ).toLocaleString('en-IN')}
+                  </strong>
+                </>
+              )}
             </div>
             <div>
               <label className="block text-xs font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
@@ -938,7 +1050,7 @@ export function SupplierDashboard({
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer"
               >
                 {submittingQuote && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Submit Quotation
+                Confirm &amp; Submit Response
               </button>
             </div>
           </form>

@@ -703,6 +703,12 @@ export function PartDiscoveryView({
                             const cleanSellerName = offer.supplierName
                               .replace(/\s*\[DEMO[^\]]*\]/gi, '')
                               .trim();
+                            const freshnessTone =
+                              offer.freshnessState === 'confirmed_recently'
+                                ? 'text-emerald-700 dark:text-[#B8F34A]'
+                                : offer.freshnessState === 'stale' || offer.freshnessState === 'out_of_stock'
+                                  ? 'text-rose-700 dark:text-rose-400'
+                                  : 'text-amber-700 dark:text-amber-400';
                             return (
                               <div key={offer.inventoryId} className="py-2.5 first:pt-0 last:pb-0 space-y-1">
                                 <div className="flex items-start justify-between gap-2">
@@ -713,6 +719,11 @@ export function PartDiscoveryView({
                                       <Factory className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 inline mr-1 -mt-0.5" />
                                     ) : null}
                                     {cleanSellerName}
+                                    {offer.isDemo && (
+                                      <span className="ml-1.5 font-mono text-[10px] font-normal text-zinc-500 dark:text-zinc-400">
+                                        · Demo sample
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="font-mono text-xs font-bold text-[#09090B] dark:text-[#F4F4F2] shrink-0 tabular-nums">
                                     ₹{offer.unitPriceInr.toLocaleString('en-IN')}
@@ -743,8 +754,12 @@ export function PartDiscoveryView({
                                   )}
                                 </div>
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                  <span className="font-mono text-zinc-600 dark:text-zinc-300 tabular-nums">
-                                    {INVENTORY_STATUS_LABELS[offer.status]} ({offer.quantity} {part.unit}) · {offer.freshnessLabel}
+                                  <span className="font-mono tabular-nums">
+                                    <span className="text-zinc-600 dark:text-zinc-300">
+                                      {INVENTORY_STATUS_LABELS[offer.status]} ({offer.quantity} {part.unit})
+                                    </span>
+                                    <span className="text-zinc-400"> · </span>
+                                    <span className={`font-medium ${freshnessTone}`}>{offer.freshnessLabel}</span>
                                   </span>
                                   <div className="flex items-center gap-2.5 shrink-0">
                                     {onOpenExpressHold && offer.quantity > 0 && offer.status !== 'out_of_stock' && (

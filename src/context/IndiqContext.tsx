@@ -12,9 +12,9 @@ import {
 } from '../data/demoSuppliersAndInventory';
 import { auth, logOut, signInWithGoogle } from '../lib/firebase';
 import {
+  acceptQuotationAndCreateOrderTransaction,
   createCustomPart,
   createInventoryItem,
-  createProcurementOrder,
   createRfq,
   createSurplusRequest,
   deleteInventoryItem,
@@ -49,6 +49,7 @@ import type {
   QuotationRecord,
   RfqRecord,
   RfqStatus,
+  SupplierAvailabilityConfirmation,
   SupplierProfile,
   SupplierVerificationLevel,
   SupplierVerificationOverride,
@@ -178,12 +179,17 @@ interface IndiqContextValue {
   submitNewQuotation: (input: {
     rfqId: string;
     rfqNumber: string;
+    partId?: string;
+    partSku?: string;
     partName: string;
     buyerUid: string;
     unitPriceInr: number;
     quantity: number;
+    confirmedQuantity?: number;
     leadTimeHours: number;
     availabilityStatus: InventoryStatus;
+    availabilityConfirmation?: SupplierAvailabilityConfirmation;
+    availabilityConfirmedAt?: string;
     validUntil: string;
     notes: string;
   }) => Promise<QuotationRecord>;
@@ -627,35 +633,26 @@ export function IndiqProvider({ children }: { children: React.ReactNode }) {
 
   const acceptQuotationAndOrder = useCallback(
     async (quote: QuotationRecord, rfq?: RfqRecord) => {
-      await respondToQuotation(quote.id, 'accepted');
+      const expected = new Date(Date.now() + Math.max(24, quote.leadTimeHours) * 3600 * 1000)
+        .toISOString()
+        .slice(0, 10);
+      const order = await acceptQuotationAndCreateOrderTransaction({
+        quote,
+        rfq,
+        buyerOrg: profile?.organizationName ?? rfq?.buyerOrg ?? 'Maharashtra Plant',
+        deliveryDistrict: rfq?.targetDistrict ?? profile?.district ?? 'Maharashtra',
+        expectedDeliveryDate: expected,
+      });
       setLiveQuotations((prev) =>
         prev.map((q) => (q.id === quote.id ? { ...q, status: 'accepted' } : q))
       );
       if (rfq && !rfq.isDemo) {
-        await updateRfqStatus(rfq.id, 'accepted', false);
         setLiveRfqs((prev) =>
           prev.map((r) => (r.id === rfq.id ? { ...r, status: 'accepted' } : r))
         );
       }
-      const expected = new Date(Date.now() + Math.max(24, quote.leadTimeHours) * 3600 * 1000)
-        .toISOString()
-        .slice(0, 10);
-      const order = await createProcurementOrder({
-        rfqId: quote.rfqId,
-        quotationId: quote.id,
-        buyerOrg: profile?.organizationName ?? rfq?.buyerOrg ?? 'Maharashtra Plant',
-        supplierUid: quote.supplierUid,
-        supplierName: quote.supplierName,
-        partId: rfq?.partId ?? 'part-brg-6205-2rs',
-        partName: quote.partName,
-        partSku: rfq?.partSku ?? 'INDQ-CUSTOM',
-        quantity: quote.quantity,
-        totalPriceInr: quote.totalPriceInr,
-        deliveryDistrict: rfq?.targetDistrict ?? profile?.district ?? 'Pune',
-        expectedDeliveryDate: expected,
-      });
       setLiveOrders((prev) => [order, ...prev]);
-      notify(`Quotation accepted · Created ${order.orderNumber}.`, 'success');
+      notify(`Quotation accepted · Atomically created ${order.orderNumber}.`, 'success');
     },
     [profile, notify]
   );

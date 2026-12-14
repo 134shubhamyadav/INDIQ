@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { computeCartSummary, mergeCartItems } from '../src/context/CartContext';
+import { computeCartSummary, mergeCartItems, retainFailedCartItems } from '../src/context/CartContext';
 import { SEEDED_DEMO_ACCOUNTS } from '../src/context/DemoContext';
 import { INITIAL_CATALOG_PARTS } from '../src/data/catalogParts';
 import { INITIAL_DEMO_INVENTORY, INITIAL_DEMO_SUPPLIERS } from '../src/data/demoSuppliersAndInventory';
 import { OFFICIAL_36_MAHARASHTRA_DISTRICTS } from '../src/data/maharashtra36Districts';
 import { MAHARASHTRA_DISTRICTS, MAHARASHTRA_INDUSTRIAL_AREAS } from '../src/data/maharashtraAreas';
-import { runMultiStagePartMatching } from '../src/lib/matchingEngine';
+import { computeStockFreshness, runMultiStagePartMatching } from '../src/lib/matchingEngine';
+import { parseMessyInventoryText } from '../src/lib/messyInventoryParser';
 import { sanitizeHoldForList } from '../src/lib/runtimeStore';
-import type { ExpressHoldRecord, ProcurementCartItem } from '../src/types/indiq';
+import type { ExpressHoldRecord, InventoryRecord, ProcurementCartItem } from '../src/types/indiq';
 
 describe('INDIQ 2.0 — Core Platform & Security Invariants', () => {
   it('covers all 36 official Maharashtra districts with unique LGD codes', () => {
@@ -48,7 +49,7 @@ describe('INDIQ 2.0 — Core Platform & Security Invariants', () => {
     expect(results[0].matchPercentage).toBeGreaterThanOrEqual(70);
   });
 
-  it('8-stage part matching finds 6205-2RS bearing accurately', () => {
+  it('8-stage part matching strictly distinguishes 6205-2RS from 6205-ZZ seal mismatch', () => {
     const { results } = runMultiStagePartMatching({
       query: '6205-2RS Bearing',
       parts: INITIAL_CATALOG_PARTS,
@@ -59,6 +60,132 @@ describe('INDIQ 2.0 — Core Platform & Security Invariants', () => {
     });
     expect(results.length).toBeGreaterThan(0);
     expect(results[0].part.mpn.toUpperCase()).toContain('6205');
+    expect(results[0].part.mpn.toUpperCase()).toContain('2RS');
+
+    // If a 6205-ZZ shielded variant also appears in results, it must never be exact_verified or outrank 2RS
+    const zzResult = results.find(
+      (r) =>
+        r.part.mpn.toUpperCase().includes('6205') &&
+        r.part.mpn.toUpperCase().includes('ZZ')
+    );
+    if (zzResult) {
+      expect(zzResult.compatibilityConfidence).not.toBe('exact_verified');
+      expect(zzResult.matchPercentage).toBeLessThan(results[0].matchPercentage);
+      expect(
+        zzResult.differences.some((d) => /seal|shield/i.test(`${d.attribute} ${d.actual}`))
+      ).toBe(true);
+    }
+  });
+
+  it('computeStockFreshness accurately classifies all 5 freshness states and ranks fresh stock above stale stock', () => {
+    const now = Date.now();
+    const recentIso = new Date(now - 6 * 3_600_000).toISOString();
+    const needsConfirmIso = new Date(now - 5 * 86_400_000).toISOString();
+    const staleIso = new Date(now - 30 * 86_400_000).toISOString();
+
+    expect(computeStockFreshness(recentIso, 'in_stock', 10).state).toBe('confirmed_recently');
+    expect(computeStockFreshness(needsConfirmIso, 'in_stock', 10).state).toBe('needs_confirmation');
+    expect(computeStockFreshness(staleIso, 'in_stock', 10).state).toBe('stale');
+    expect(computeStockFreshness('', 'availability_unknown', 10).state).toBe('unknown');
+    expect(computeStockFreshness(recentIso, 'out_of_stock', 0).state).toBe('out_of_stock');
+
+    const bearingPart = INITIAL_CATALOG_PARTS.find((p) => p.mpn.toUpperCase().includes('6205-2RS'));
+    expect(bearingPart).toBeDefined();
+    if (bearingPart && INITIAL_DEMO_SUPPLIERS.length >= 2) {
+      const supA = INITIAL_DEMO_SUPPLIERS[0];
+      const supB = INITIAL_DEMO_SUPPLIERS[1];
+      const customInv: InventoryRecord[] = [
+        {
+          id: 'inv-stale',
+          supplierId: supA.id,
+          supplierName: supA.businessName,
+          supplierType: supA.entityType,
+          partId: bearingPart.id,
+          partSku: bearingPart.sku,
+          partName: bearingPart.name,
+          category: bearingPart.category,
+          quantity: 20,
+          unitPriceInr: 300,
+          moq: 1,
+          leadTimeHours: 4,
+          status: 'in_stock',
+          isSurplus: false,
+          district: supA.district,
+          industrialAreaName: supA.industrialAreaName,
+          lastConfirmedAt: staleIso,
+          provenance: 'supplier_submitted',
+          isDemo: false,
+        },
+        {
+          id: 'inv-fresh',
+          supplierId: supB.id,
+          supplierName: supB.businessName,
+          supplierType: supB.entityType,
+          partId: bearingPart.id,
+          partSku: bearingPart.sku,
+          partName: bearingPart.name,
+          category: bearingPart.category,
+          quantity: 12,
+          unitPriceInr: 340,
+          moq: 1,
+          leadTimeHours: 6,
+          status: 'in_stock',
+          isSurplus: false,
+          district: supB.district,
+          industrialAreaName: supB.industrialAreaName,
+          lastConfirmedAt: recentIso,
+          provenance: 'supplier_submitted',
+          isDemo: false,
+        },
+      ];
+      const { results } = runMultiStagePartMatching({
+        query: bearingPart.sku,
+        parts: [bearingPart],
+        inventory: customInv,
+        suppliers: [supA, supB],
+      });
+      expect(results[0].nearbySuppliers).toHaveLength(2);
+      expect(results[0].nearbySuppliers[0].inventoryId).toBe('inv-fresh');
+      expect(results[0].nearbySuppliers[0].freshnessState).toBe('confirmed_recently');
+      expect(results[0].nearbySuppliers[1].freshnessState).toBe('stale');
+    }
+  });
+
+  it('messy inventory parser never falls back to catalogParts[0], never fabricates prices, and detects used/refurbished stock', () => {
+    const messyInput = [
+      'Stock List - Shed 2',
+      'Random unknown custom jig XYZ-99999 - 3 pcs',
+      'SKF 6205-2RS bearing - 10 nos rack A1',
+      'Used Siemens proximity sensor - 2 nos @ 900',
+      'Refurbished 6205-2RS bearing - 4 pcs @ Rs 220',
+    ].join('\n');
+
+    const parsed = parseMessyInventoryText(messyInput, INITIAL_CATALOG_PARTS);
+    expect(parsed.items.length).toBe(4);
+
+    // 1. Unmatched item must NOT silently map to catalogParts[0]
+    const unmatched = parsed.items.find((i) => i.rawLine.includes('XYZ-99999'));
+    expect(unmatched).toBeDefined();
+    expect(unmatched?.matchedPartId).toBeNull();
+    expect(unmatched?.matchedPartSku).toBe('UNMATCHED');
+    expect(unmatched?.needsManualMatch).toBe(true);
+    expect(unmatched?.confirmedBySupplier).toBe(false);
+
+    // 2. Missing price must stay 0 with priceMissing: true (never fabricated from catalog referencePriceInr)
+    const noPrice = parsed.items.find((i) => i.rawLine.includes('rack A1'));
+    expect(noPrice).toBeDefined();
+    expect(noPrice?.unitPriceInr).toBe(0);
+    expect(noPrice?.priceMissing).toBe(true);
+    expect(noPrice?.confirmedBySupplier).toBe(false);
+
+    // 3. Used & Refurbished items must be tagged honestly, never unused_sealed
+    const usedItem = parsed.items.find((i) => i.rawLine.toLowerCase().includes('used siemens'));
+    expect(usedItem?.surplusCondition).toBe('used');
+    expect(usedItem?.confirmedBySupplier).toBe(false);
+
+    const refurbItem = parsed.items.find((i) => i.rawLine.toLowerCase().includes('refurbished'));
+    expect(refurbItem?.surplusCondition).toBe('refurbished');
+    expect(refurbItem?.unitPriceInr).toBe(220);
   });
 
   it('sanitizeHoldForList strips raw pickupOtp and returns masked OTP', () => {
@@ -99,7 +226,7 @@ describe('INDIQ 2.0 — Core Platform & Security Invariants', () => {
     expect(sanitized.id).toBe('HOLD-TEST-001');
   });
 
-  it('B2B Cart merges duplicate lines by partId+supplierId and calculates totals cleanly', () => {
+  it('B2B Cart merges duplicate lines, calculates totals, and retains failed lines on partial RFQ failure', () => {
     const lineA: ProcurementCartItem = {
       id: 'c1',
       partId: 'p-1',
@@ -141,6 +268,11 @@ describe('INDIQ 2.0 — Core Platform & Security Invariants', () => {
     expect(summary.totalLines).toBe(2);
     expect(summary.totalUnits).toBe(12);
     expect(summary.estimatedSubtotalInr).toBe(10 * 350 + 2 * 1500);
+
+    // Partial submission failure recovery: keep failed lineC, remove succeeded lineA
+    const retained = retainFailedCartItems(merged, [merged[0].id]);
+    expect(retained).toHaveLength(1);
+    expect(retained[0].partId).toBe('p-2');
   });
 
   it('provides 7 isolated seeded demo accounts covering all industrial roles', () => {
@@ -171,3 +303,4 @@ describe('INDIQ 2.0 — Core Platform & Security Invariants', () => {
     expect(csvCell('Nagpur MIDC')).toBe(`"Nagpur MIDC"`);
   });
 });
+

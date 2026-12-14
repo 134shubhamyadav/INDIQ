@@ -110,6 +110,12 @@ function detectCondition(
   line: string
 ): { isSurplus: boolean; condition: MessyInventoryDraftItem['surplusCondition'] } {
   const lower = line.toLowerCase();
+  if (/\b(used|second\s*hand|pre[-\s]*owned|pulled|salvage|dismantled|old\s+stock)\b/.test(lower)) {
+    return { isSurplus: true, condition: 'used' };
+  }
+  if (/\b(refurbished|reconditioned|repaired|overhauled|rewound)\b/.test(lower)) {
+    return { isSurplus: true, condition: 'refurbished' };
+  }
   const isSurplus =
     /\b(surplus|excess|unused|idle|overstock|dead\s*stock|extra|open\s*box|factory\s*stock)\b/.test(
       lower
@@ -177,7 +183,10 @@ export function matchDraftLineToCatalog(
 
   // Clean noise words so matching engine focuses on part number / dimensions / type
   const queryForMatch = shelfRes.stripped
-    .replace(/\b(sealed\s*box|unused|open\s*box|surplus|overstock|new|original|ready|pickup|available|factory|stock)\b/gi, ' ')
+    .replace(
+      /\b(sealed\s*box|unused|used|refurbished|reconditioned|second\s*hand|open\s*box|surplus|overstock|new|original|ready|pickup|available|factory|stock)\b/gi,
+      ' '
+    )
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -192,18 +201,29 @@ export function matchDraftLineToCatalog(
   const top = matched.results[0];
   const warnings: string[] = [];
 
-  if (!top || top.matchPercentage < 35) {
-    warnings.push('Low catalog confidence — confirm SKU manually before publishing.');
+  // Never silently assign catalogParts[0] when confidence is low or no real match exists
+  const hasReliableMatch = Boolean(top && top.matchPercentage >= 50);
+  const chosenPart = hasReliableMatch ? top!.part : null;
+  const confidence = top ? Math.min(99, Math.max(0, top.matchPercentage)) : 0;
+  const needsManualMatch = !chosenPart;
+  const priceMissing = priceRes.price === null;
+
+  if (needsManualMatch) {
+    warnings.push('No reliable catalog match (<50%) — select the exact catalog SKU manually before publishing.');
+  } else if (confidence < 75) {
+    warnings.push('Moderate match confidence — verify SKU and dimensions before publishing.');
   }
-  if (priceRes.price === null) {
-    warnings.push('No rate found in line — defaulted to catalog reference price.');
+  if (priceMissing) {
+    warnings.push('Price missing — enter your confirmed unit rate (₹) before publishing.');
   }
-  if (qtyRes.qty === 1 && !/\b1\s*(?:no|pc|nag|qty)/i.test(rawLine)) {
+  if (qtyRes.qty === 1 && !/\b1\s*(?:no|pc|nag|qty|unit|set)/i.test(rawLine)) {
     warnings.push('Quantity defaulted to 1 — verify physical shelf count.');
   }
-
-  const chosenPart = top?.part ?? catalogParts[0];
-  const confidence = top ? Math.min(99, Math.max(25, top.matchPercentage)) : 25;
+  if (surplusCondition === 'used') {
+    warnings.push('Detected as USED stock — verify physical condition and confirm before publishing.');
+  } else if (surplusCondition === 'refurbished') {
+    warnings.push('Detected as REFURBISHED stock — confirm overhaul/testing status before publishing.');
+  }
 
   return {
     id: `draft-${index + 1}-${Date.now().toString(36).slice(-4)}`,
@@ -213,7 +233,11 @@ export function matchDraftLineToCatalog(
     matchedPartName: chosenPart ? chosenPart.name : cleanedLine,
     category: chosenPart ? chosenPart.category : 'Bearings',
     quantity: Math.max(1, qtyRes.qty),
-    unitPriceInr: priceRes.price ?? chosenPart?.referencePriceInr ?? 500,
+    // Never silently invent a supplier price when missing
+    unitPriceInr: priceRes.price ?? 0,
+    priceMissing,
+    needsManualMatch,
+    confirmedBySupplier: !needsManualMatch && !priceMissing && warnings.length === 0,
     isSurplus,
     surplusCondition,
     shelfLocation: shelfRes.shelf,

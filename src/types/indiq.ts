@@ -262,13 +262,20 @@ export interface InventoryRecord {
   leadTimeHours: number;
   status: InventoryStatus;
   isSurplus: boolean;
-  surplusCondition?: 'unused_sealed' | 'unused_open_box' | 'oem_overstock';
+  surplusCondition?: 'unused_sealed' | 'unused_open_box' | 'oem_overstock' | 'used' | 'refurbished';
   district: string;
   industrialAreaName: string;
   lastConfirmedAt: string;
   provenance: ProvenanceType;
   isDemo: boolean;
 }
+
+export type StockFreshnessState =
+  | 'confirmed_recently'
+  | 'needs_confirmation'
+  | 'stale'
+  | 'unknown'
+  | 'out_of_stock';
 
 export type CompatibilityConfidence =
   | 'exact_verified'
@@ -300,6 +307,7 @@ export interface NearbySupplierOffer {
   verificationLevel: SupplierVerificationLevel;
   lastConfirmedAt: string;
   freshnessLabel: string;
+  freshnessState?: StockFreshnessState;
   isDemo: boolean;
 }
 
@@ -360,10 +368,18 @@ export interface RfqRecord {
   isDemo?: boolean;
 }
 
+export type SupplierAvailabilityConfirmation =
+  | 'full_stock'
+  | 'partial_stock'
+  | 'source_to_order'
+  | 'unavailable';
+
 export interface QuotationRecord {
   id: string;
   rfqId: string;
   rfqNumber: string;
+  partId?: string;
+  partSku?: string;
   partName: string;
   buyerUid: string;
   supplierUid: string;
@@ -371,9 +387,12 @@ export interface QuotationRecord {
   supplierName: string;
   unitPriceInr: number;
   quantity: number;
+  confirmedQuantity?: number;
   totalPriceInr: number;
   leadTimeHours: number;
   availabilityStatus: InventoryStatus;
+  availabilityConfirmation?: SupplierAvailabilityConfirmation;
+  availabilityConfirmedAt?: string;
   validUntil: string;
   notes: string;
   status: 'submitted' | 'accepted' | 'rejected';
@@ -547,8 +566,11 @@ export interface MessyInventoryDraftItem {
   category: PartCategory;
   quantity: number;
   unitPriceInr: number;
+  priceMissing?: boolean;
+  needsManualMatch?: boolean;
+  confirmedBySupplier?: boolean;
   isSurplus: boolean;
-  surplusCondition: 'unused_sealed' | 'unused_open_box' | 'oem_overstock';
+  surplusCondition: 'unused_sealed' | 'unused_open_box' | 'oem_overstock' | 'used' | 'refurbished';
   shelfLocation: string;
   confidence: number;
   warnings: string[];
