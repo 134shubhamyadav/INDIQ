@@ -1,6 +1,0 @@
-{
-  "name": "INDIQ — Industrial Intelligence Network",
-  "description": "AI-powered industrial spare-parts discovery, technical specification matching, Maharashtra MIDC supplier intelligence, and urgent procurement coordination platform.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
