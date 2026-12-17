@@ -229,7 +229,7 @@ export function PublicLanding({
             {/* Left 7 Columns: Proposition, Search, GPS Radius & Primary Action */}
             <div className="lg:col-span-7 space-y-6">
               <FadeIn immediate delay={0.04} y={16} className="space-y-3">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-zinc-600 dark:text-[#A1A1AA]">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] font-medium text-zinc-600 dark:text-[#A1A1AA] tabular-nums">
                   <span className="inline-flex items-center gap-1.5 text-[#09090B] dark:text-[#B8F34A] font-semibold">
                     <MapPin className="w-3.5 h-3.5 shrink-0" />
                     {isStatewideDefault

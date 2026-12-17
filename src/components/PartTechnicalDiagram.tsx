@@ -58,10 +58,10 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <line x1="88" y1="64" x2="88" y2="160" stroke={accent} strokeWidth="1" />
           <line x1="82" y1="64" x2="112" y2="64" stroke={accent} strokeWidth="0.8" />
           <line x1="82" y1="160" x2="112" y2="160" stroke={accent} strokeWidth="0.8" />
-          <text x="82" y="114" textAnchor="end" fontSize="9" fill={accent} fontFamily="JetBrains Mono, monospace">
+          <text x="82" y="114" textAnchor="end" fontSize="9" fill={accent} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {f2f ? `H ${f2f} mm` : 'F2F 310 mm'}
           </text>
-          <text x="180" y="182" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="182" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dn || 'DN200'} · {pcd ? `PCD ${pcd} mm` : 'PN16 FLANGE'}
           </text>
         </g>
@@ -79,13 +79,13 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           {/* Cross section view on right */}
           <path d="M 244 64 L 288 64 L 296 78 L 296 114 L 288 128 L 244 128 L 236 114 L 236 78 Z" stroke={strokeMain} strokeWidth="1.6" fill={accent} fillOpacity="0.1" />
           <path d="M 254 78 L 278 78 L 282 96 L 278 114 L 254 114 L 250 96 Z" stroke={accent} strokeWidth="1.3" strokeDasharray="3 2" />
-          <text x="266" y="54" textAnchor="middle" fontSize="8.5" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="266" y="54" textAnchor="middle" fontSize="8.5" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             SECTION A-A
           </text>
-          <text x="266" y="144" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="JetBrains Mono, monospace">
+          <text x="266" y="144" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {f2f ? `H ${f2f} mm` : 'H 36 mm'} · 6 BAR
           </text>
-          <text x="122" y="172" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="122" y="172" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             ID {idMm || '210'} × OD {odMm || '286'} mm
           </text>
         </g>
@@ -109,10 +109,10 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           {/* Side wafer thickness callout */}
           <rect x="262" y="96" width="24" height="72" stroke={strokeMain} strokeWidth="1.6" />
           <line x1="262" y1="176" x2="286" y2="176" stroke={accent} strokeWidth="1.2" />
-          <text x="274" y="188" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="JetBrains Mono, monospace">
+          <text x="274" y="188" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             F2F {f2f || '70'}
           </text>
-          <text x="180" y="185" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="185" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dn || 'DN200'} · PCD {pcd || '295'} mm
           </text>
         </g>
@@ -139,10 +139,10 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <rect x="234" y="44" width="44" height="104" rx="2" stroke={strokeMain} strokeWidth="1.5" />
           <rect x="244" y="54" width="24" height="84" stroke={accent} strokeWidth="1.4" strokeDasharray="3 2" />
           <rect x="220" y="80" width="14" height="32" stroke={strokeMain} strokeWidth="1.4" />
-          <text x="256" y="164" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="JetBrains Mono, monospace">
+          <text x="256" y="164" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             Cr27 A05
           </text>
-          <text x="132" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="132" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             OD Ø{odMm || '365'} mm · {getSpecVal(specs, ['hubThread', 'suctionBoreMm'], '5 VANES')}
           </text>
         </g>
@@ -169,7 +169,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
               strokeWidth="1.6"
             />
           ))}
-          <text x="180" y="180" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="180" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             INLET {getSpecVal(specs, ['inletFlangeMm'], '300×300')} · H {f2f || '380'} mm
           </text>
         </g>
@@ -188,10 +188,10 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <rect x="238" y="26" width="10" height="64" stroke={strokeMain} strokeWidth="1.6" />
           {/* Radius callout */}
           <line x1="164" y1="104" x2="118" y2="58" stroke={accent} strokeWidth="1.1" />
-          <text x="176" y="114" fontSize="9" fill={accent} fontFamily="JetBrains Mono, monospace">
+          <text x="176" y="114" fontSize="9" fill={accent} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             R = {getSpecVal(specs, ['bendRadiusMm'], '900')} mm
           </text>
-          <text x="180" y="182" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="182" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dn || 'DN150'} · 90° · 25mm BASALT LINING
           </text>
         </g>
@@ -220,7 +220,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           )}
           {/* F2F Dimension */}
           <line x1="92" y1="174" x2="268" y2="174" stroke={accent} strokeWidth="1" />
-          <text x="180" y="186" textAnchor="middle" fontSize="9" fill={accent} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="186" textAnchor="middle" fontSize="9" fill={accent} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dn || 'DN150'} · F2F {f2f || '267'} mm · {getSpecVal(specs, ['pressureClass', 'pressureRating'], 'CL150')}
           </text>
         </g>
@@ -241,7 +241,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           {[35, 145, 215, 325].map((deg) => (
             <circle key={deg} cx="180" cy="58" r="5" transform={`rotate(${deg} 180 110)`} stroke={strokeMain} strokeWidth="1.3" />
           ))}
-          <text x="180" y="178" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="178" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dn || 'DN150'} · WAFER F2F {f2f || '56'} mm · {getSpecVal(specs, ['topFlange'], 'ISO 5211')}
           </text>
         </g>
@@ -261,7 +261,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <line x1="164" y1="84" x2="198" y2="122" stroke={accent} strokeWidth="2.4" />
           {/* Flow arrow */}
           <path d="M 116 110 L 144 110 M 138 104 L 144 110 L 138 116" stroke={accent} strokeWidth="1.5" fill="none" />
-          <text x="180" y="176" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="176" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             NRV {dn || 'DN150'} · F2F {f2f || '356'} mm · SWING CHECK
           </text>
         </g>
@@ -277,10 +277,10 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <rect x="236" y="88" width="76" height="16" stroke={strokeMain} strokeWidth="1.5" />
           <rect x="242" y="82" width="12" height="28" stroke={accent} strokeWidth="1.5" />
           <rect x="294" y="82" width="12" height="28" stroke={accent} strokeWidth="1.5" />
-          <text x="274" y="130" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="JetBrains Mono, monospace">
+          <text x="274" y="130" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             B7 / 2H STUDS
           </text>
-          <text x="152" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="152" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             ID {idMm || '182.6'} × OD {pcd || '222.3'} × {widthMm || '4.5'} mm
           </text>
         </g>
@@ -297,7 +297,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           {/* Right-angle 90° body (inlet left, outlet bottom) */}
           <path d="M 108 86 L 214 86 L 214 148 L 154 148 L 154 128 L 108 128 Z" stroke={strokeMain} strokeWidth="1.8" fill="none" />
           <path d="M 118 107 L 182 107 L 182 140" stroke={accent} strokeWidth="1.5" fill="none" />
-          <text x="180" y="176" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="176" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dn || '1.5" BSP (DN40)'} · {getSpecVal(specs, ['coilVoltage', 'operatingPressureBar'], '24V DC PILOT')}
           </text>
         </g>
@@ -316,7 +316,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <line x1="120" y1="113" x2="96" y2="113" stroke={accent} strokeWidth="2" />
           <line x1="240" y1="113" x2="264" y2="113" stroke={accent} strokeWidth="2" />
           <circle cx="180" cy="113" r="14" stroke={accent} strokeWidth="1.6" />
-          <text x="180" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dn || 'DN15 / DN50'} · {getSpecVal(specs, ['maxPressureBar', 'setPressureRangeBar'], '42 BAR MAX')}
           </text>
         </g>
@@ -333,7 +333,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <line x1="68" y1="134" x2="292" y2="134" stroke={strokeMain} strokeWidth="2.4" />
           <line x1="88" y1="98" x2="88" y2="134" stroke={strokeMain} strokeWidth="1.6" />
           <line x1="272" y1="98" x2="272" y2="134" stroke={strokeMain} strokeWidth="1.6" />
-          <text x="180" y="168" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="168" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             BELT {getSpecVal(specs, ['beltWidthMm'], '1200')} mm · Ø{pcd || '139.7'} mm ROLLER
           </text>
         </g>
@@ -352,10 +352,10 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <rect x="166" y="50" width="28" height="26" stroke={accent} strokeWidth="1.6" fill={accent} fillOpacity="0.14" />
           {/* Pitch dimension */}
           <line x1="102" y1="138" x2="180" y2="138" stroke={accent} strokeWidth="1.1" />
-          <text x="141" y="152" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="JetBrains Mono, monospace">
+          <text x="141" y="152" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             PITCH {widthMm || '142'} mm
           </text>
-          <text x="180" y="176" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="176" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {getSpecVal(specs, ['material', 'breakingLoadKn'], 'FORGED ALLOY')} · PIN Ø{getSpecVal(specs, ['pinDiameterMm', 'pinBoreMm'], '25')} mm
           </text>
         </g>
@@ -380,10 +380,10 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <rect x="234" y="42" width="38" height="104" stroke={strokeMain} strokeWidth="1.6" />
           <rect x="234" y="68" width="38" height="52" stroke={accent} strokeWidth="1.4" strokeDasharray="3 2" />
           <line x1="234" y1="158" x2="272" y2="158" stroke={accent} strokeWidth="1.1" />
-          <text x="253" y="172" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="JetBrains Mono, monospace">
+          <text x="253" y="172" textAnchor="middle" fontSize="8.5" fill={accent} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             W {widthMm || '15'}
           </text>
-          <text x="122" y="176" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="122" y="176" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             ID {idMm || '25'} × OD {odMm || '52'} mm
           </text>
         </g>
@@ -403,7 +403,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <rect x="240" y="83" width="44" height="16" stroke={accent} strokeWidth="1.8" />
           {/* Foot mounting */}
           <rect x="116" y="134" width="116" height="12" stroke={strokeMain} strokeWidth="1.6" />
-          <text x="180" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {getSpecVal(specs, ['powerKw', 'frameSize'], '3-PH MOTOR')} · {getSpecVal(specs, ['rpm', 'voltage'], '415V 50Hz')}
           </text>
         </g>
@@ -420,7 +420,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           {/* Discharge / Input flange */}
           <rect x="156" y="24" width="36" height="24" stroke={strokeMain} strokeWidth="1.5" />
           <rect x="236" y="83" width="34" height="24" stroke={accent} strokeWidth="1.5" />
-          <text x="180" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dimSummary.slice(0, 40)}
           </text>
         </g>
@@ -436,10 +436,10 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           {/* P T A B ports */}
           <line x1="158" y1="66" x2="158" y2="124" stroke={strokeMain} strokeOpacity="0.45" />
           <line x1="202" y1="66" x2="202" y2="124" stroke={strokeMain} strokeOpacity="0.45" />
-          <text x="136" y="100" textAnchor="middle" fontSize="10" fill={accent} fontFamily="JetBrains Mono, monospace">A</text>
-          <text x="180" y="100" textAnchor="middle" fontSize="10" fill={strokeMain} fontFamily="JetBrains Mono, monospace">P·T</text>
-          <text x="224" y="100" textAnchor="middle" fontSize="10" fill={accent} fontFamily="JetBrains Mono, monospace">B</text>
-          <text x="180" y="168" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="136" y="100" textAnchor="middle" fontSize="10" fill={accent} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">A</text>
+          <text x="180" y="100" textAnchor="middle" fontSize="10" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">P·T</text>
+          <text x="224" y="100" textAnchor="middle" fontSize="10" fill={accent} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">B</text>
+          <text x="180" y="168" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {getSpecVal(specs, ['mountingPattern', 'portSize'], 'CETOP 3 / NG6')} · {getSpecVal(specs, ['coilVoltage'], '24V DC')}
           </text>
         </g>
@@ -454,7 +454,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <line x1="78" y1="116" x2="214" y2="116" stroke={strokeMain} strokeOpacity="0.4" />
           <rect x="128" y="74" width="16" height="42" stroke={accent} strokeWidth="1.6" fill={accent} fillOpacity="0.15" />
           <rect x="144" y="88" width="144" height="14" stroke={accent} strokeWidth="1.8" />
-          <text x="180" y="168" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="168" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dimSummary.slice(0, 42)}
           </text>
         </g>
@@ -471,7 +471,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <rect x="78" y="80" width="14" height="28" fill={accent} fillOpacity="0.25" stroke={accent} strokeWidth="1.6" />
           {/* Cable + M12 connector */}
           <path d="M 238 94 L 284 94" stroke={accent} strokeWidth="2" />
-          <text x="180" y="166" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="166" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dimSummary.slice(0, 42)}
           </text>
         </g>
@@ -487,7 +487,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <circle cx="246" cy="96" r="9" stroke={accent} strokeWidth="1.5" />
           <line x1="116" y1="60" x2="246" y2="72" stroke={accent} strokeWidth="2.2" />
           <line x1="116" y1="132" x2="246" y2="120" stroke={accent} strokeWidth="2.2" />
-          <text x="180" y="170" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="170" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dimSummary.slice(0, 42)}
           </text>
         </g>
@@ -500,7 +500,7 @@ function renderGeometry(type: PartDiagramType, specs: Record<string, string | nu
           <rect x="116" y="42" width="128" height="106" rx="4" stroke={strokeMain} strokeWidth="1.8" />
           <rect x="132" y="54" width="96" height="82" stroke={accent} strokeWidth="1.4" strokeDasharray="4 3" />
           <line x1="92" y1="95" x2="268" y2="95" stroke={accent} strokeOpacity="0.45" strokeDasharray="5 3" />
-          <text x="180" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="JetBrains Mono, monospace">
+          <text x="180" y="174" textAnchor="middle" fontSize="9" fill={strokeMain} fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif">
             {dimSummary.slice(0, 42)}
           </text>
         </g>
@@ -558,7 +558,7 @@ export function PartTechnicalDiagram({
             fontSize="7.5"
             fill="currentColor"
             fillOpacity="0.55"
-            fontFamily="JetBrains Mono, monospace"
+            fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif"
           >
             2D FITMENT DRAWING · {part.mpn}
           </text>
@@ -571,7 +571,7 @@ export function PartTechnicalDiagram({
           fontSize="7.5"
           fill="currentColor"
           fillOpacity="0.45"
-          fontFamily="JetBrains Mono, monospace"
+          fontFamily="'DM Sans', 'Plus Jakarta Sans', sans-serif"
         >
           MM · NTS
         </text>

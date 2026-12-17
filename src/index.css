@@ -4,11 +4,11 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-editorial: "Fraunces", ui-serif, Georgia, serif;
-  --font-kinetic: "Kanit", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-editorial: "Plus Jakarta Sans", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-kinetic: "Plus Jakarta Sans", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "DM Sans", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 
   --color-obsidian: #09090b;
   --color-ivory: #f4f4f2;
@@ -50,8 +50,7 @@
   }
 
   .font-editorial {
-    font-family: var(--font-editorial);
-    font-variation-settings: "SOFT" 25, "WONK" 0;
+    font-family: var(--font-display);
   }
 
   .font-display {
@@ -59,7 +58,12 @@
   }
 
   .font-kinetic {
-    font-family: var(--font-kinetic);
+    font-family: var(--font-display);
+  }
+
+  .font-mono {
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
   }
 
   .indiq-hero-heading {

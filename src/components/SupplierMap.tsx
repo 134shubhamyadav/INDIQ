@@ -720,7 +720,7 @@ export function SupplierMap({
       const sectorsEl = document.createElement('div');
       sectorsEl.style.marginTop = '4px';
       sectorsEl.style.fontSize = '11px';
-      sectorsEl.style.fontFamily = "'JetBrains Mono', monospace";
+      sectorsEl.style.fontFamily = "'DM Sans', 'Plus Jakarta Sans', sans-serif";
       sectorsEl.style.opacity = '0.8';
       sectorsEl.textContent = area.primarySectors.join(' · ');
       popupNode.appendChild(sectorsEl);
@@ -775,7 +775,7 @@ export function SupplierMap({
       headerRow.appendChild(title);
 
       const tag = document.createElement('span');
-      tag.style.fontFamily = "'JetBrains Mono', monospace";
+      tag.style.fontFamily = "'DM Sans', 'Plus Jakarta Sans', sans-serif";
       tag.style.fontSize = '10px';
       tag.style.padding = '1px 5px';
       tag.style.borderRadius = '3px';
@@ -803,7 +803,7 @@ export function SupplierMap({
 
       const cats = document.createElement('div');
       cats.style.fontSize = '11px';
-      cats.style.fontFamily = "'JetBrains Mono', monospace";
+      cats.style.fontFamily = "'DM Sans', 'Plus Jakarta Sans', sans-serif";
       cats.style.opacity = '0.85';
       cats.style.marginBottom = '8px';
       cats.textContent = sup.categoriesSupplied.slice(0, 3).join(' · ');
@@ -815,7 +815,7 @@ export function SupplierMap({
         btn.textContent = 'Inspect Supplier Profile →';
         btn.style.fontSize = '11px';
         btn.style.fontWeight = '600';
-        btn.style.fontFamily = "'JetBrains Mono', monospace";
+        btn.style.fontFamily = "'DM Sans', 'Plus Jakarta Sans', sans-serif";
         btn.style.color = darkMode ? '#B8F34A' : '#09090B';
         btn.style.textDecoration = 'underline';
         btn.style.cursor = 'pointer';
