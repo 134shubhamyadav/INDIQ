@@ -4,7 +4,8 @@ export type IndustrialModelFamily =
   | 'bearings'
   | 'power-transmission'
   | 'motors-pumps'
-  | 'other-equipment';
+  | 'other-equipment'
+  | 'valve-internals';
 
 export type IndustrialModelId =
   // Bearings (6)
@@ -34,7 +35,13 @@ export type IndustrialModelId =
   | 'solenoid-valve'
   | 'air-compressor'
   | 'industrial-cooling-fan'
-  | 'screw-conveyor';
+  | 'screw-conveyor'
+  // Valve internals & guides (5)
+  | 'valve-operating-shaft'
+  | 'valve-guide-2in'
+  | 'valve-guide-1-5in'
+  | 'valve-body-internal'
+  | 'valve-bonnet-internal';
 
 export type LegacyIndustrialModelAlias = 'bearing' | 'motor' | 'pump' | 'gearbox';
 export type IndustrialModelKind = IndustrialModelId | LegacyIndustrialModelAlias;
@@ -75,6 +82,7 @@ export const INDUSTRIAL_MODEL_FAMILIES: Array<{
   { id: 'power-transmission', label: 'Power Transmission', shortLabel: 'Transmission (5)' },
   { id: 'motors-pumps', label: 'Motors & Pumps', shortLabel: 'Motors & Pumps (7)' },
   { id: 'other-equipment', label: 'Other Industrial Equipment', shortLabel: 'Equipment (6)' },
+  { id: 'valve-internals', label: 'Valve Internals & Guides', shortLabel: 'Valve Internals (5)' },
 ];
 
 export const LEGACY_MODEL_ALIAS_MAP: Record<LegacyIndustrialModelAlias, IndustrialModelId> = {
@@ -624,6 +632,124 @@ export const INDUSTRIAL_MODEL_REGISTRY: IndustrialModelMeta[] = [
     catalogMatchKeywords: ['conveyor', 'screw', 'nmrv', 'pillow block', 'ballscrew', 'gearbox'],
     fallbackImage: '/src/assets/images/part_industrial_gearbox_1797065646450.jpg',
   },
+
+  // ─────────────────── VALVE INTERNALS & GUIDES (5) ─────────────────
+  {
+    id: 'valve-operating-shaft',
+    visualModelCode: 'VM-VLV-25',
+    name: 'Valve Operating Shaft Assembly',
+    shortName: 'Operating Shaft',
+    family: 'valve-internals',
+    familyLabel: 'Valve Internals & Guides',
+    builderModule: 'valve-internals',
+    geometrySignature: 'Stepped hard-chrome valve stem shaft, square actuator drive tang, DIN 6885 parallel keyway, bronze thrust collar & washers, gland seal journal sleeve, locknut & lever collar',
+    summary: 'Hard-chrome stepped dome/isolation valve operating shaft with drive tang, parallel key, thrust collar, and gland seal journal sleeve.',
+    proceduralDisclaimer: PROCEDURAL_MODEL_DISCLAIMER,
+    parts: [
+      { id: 'stepped-shaft-core', label: 'Hard-Chrome Stepped Shaft', role: 'Main torque-transmitting stem with chamfered shoulders', material: 'Hard-Chrome EN19 / SS410' },
+      { id: 'actuator-drive-tang', label: 'Square Actuator Drive Tang', role: 'Positive-lock coupling interface for pneumatic actuator', material: 'Machined SS410 Steel' },
+      { id: 'parallel-key-slot', label: 'DIN 6885 Parallel Key & Keyway', role: 'Transfers rotary torque into dome / gate arm hub', material: 'Hardened C45 / Bronze Key' },
+      { id: 'thrust-collar-pack', label: 'Thrust Collar & Wear Washers', role: 'Absorbs axial pressure blowout and locates shaft axially', material: 'Phosphor Bronze PB1' },
+      { id: 'gland-journal-sleeve', label: 'Gland Seal Journal Sleeve & O-Rings', role: 'Hard-surfaced replaceable wear sleeve for stuffing box', material: 'Hard-Chrome SS316 + FKM' },
+      { id: 'retaining-hardware', label: 'Locknut, Circlip & Index Pin', role: 'Prevents axial drift inside bottom guide bearing', material: 'Black-Oxide Alloy Steel' },
+      { id: 'crank-lever-hub', label: 'Drive Lever Collar & Pivot Pin', role: 'Connects keyed shaft to dome crank or linkage arm', material: 'SG Iron / Forged Steel' },
+    ],
+    catalogMatchCategories: ['Ash Handling Spares', 'Industrial Valves'],
+    catalogMatchKeywords: ['operating shaft', 'valve shaft', 'drive shaft', 'stem', 'dome valve'],
+    fallbackImage: '/src/assets/images/part_ash_dome_valve_1797164314027.jpg',
+  },
+  {
+    id: 'valve-guide-2in',
+    visualModelCode: 'VM-VLV-26',
+    name: '2" Valve Guide Sleeve Assembly (DN50)',
+    shortName: '2" Guide Sleeve',
+    family: 'valve-internals',
+    familyLabel: 'Valve Internals & Guides',
+    builderModule: 'valve-internals',
+    geometrySignature: 'Flanged EN8 steel 2-inch guide housing, pressed phosphor-bronze liner with twin oil grooves, 4×M12 bolt circle, top dust wiper seal, 1/8" BSP radial grease port, lower pilot collar',
+    summary: 'Heavy-duty flanged 2" (DN50) valve shaft guide bush with pressed phosphor-bronze bore liner, lube grooves, and ash dust wiper.',
+    proceduralDisclaimer: PROCEDURAL_MODEL_DISCLAIMER,
+    parts: [
+      { id: 'guide-outer-housing', label: '2" Flanged Steel Guide Housing', role: 'Rigid bolt-on guide body for 2" / DN50 valve shaft', material: 'Hardened Carbon Steel EN8' },
+      { id: 'bronze-bushing-liner', label: 'Phosphor-Bronze Bore Liner', role: 'Low-friction replaceable 2" ID bearing sleeve with lube grooves', material: 'Phosphor Bronze PB2' },
+      { id: 'top-wiper-seal', label: 'Ash Dust Wiper & Lip Seal', role: 'Blocks abrasive fly-ash ingress along operating shaft', material: 'Viton FKM / Polyurethane' },
+      { id: 'flange-mounting-bolts', label: 'Flange Bolt Circle (4 × M12)', role: 'Locates guide housing concentrically on bonnet face', material: 'SS304 / B7 Alloy Steel' },
+      { id: 'lubrication-port', label: 'Hydraulic Grease Port (1/8" BSP)', role: 'Feeds high-temp grease to internal bronze oil grooves', material: 'Nickel-Plated Brass' },
+      { id: 'lower-seat-collar', label: 'Lower Pilot Collar & Static O-Ring', role: 'Pilots 2" guide sleeve flush inside valve neck', material: 'SS316 + High-Temp FKM' },
+    ],
+    catalogMatchCategories: ['Ash Handling Spares', 'Industrial Valves'],
+    catalogMatchKeywords: ['2" guide', '2 inch guide', 'dn50 guide', 'guide bush', 'guide sleeve'],
+    fallbackImage: '/src/assets/images/part_ash_dome_valve_1797164314027.jpg',
+  },
+  {
+    id: 'valve-guide-1-5in',
+    visualModelCode: 'VM-VLV-27',
+    name: '1.5" Valve Guide Sleeve Assembly (DN40)',
+    shortName: '1.5" Guide Sleeve',
+    family: 'valve-internals',
+    familyLabel: 'Valve Internals & Guides',
+    builderModule: 'valve-internals',
+    geometrySignature: 'Slender long-stroke SS316 cartridge guide body, sintered Oilite bronze inner bush, triple external FKM/NBR gland O-rings, hex wrench collar, top PTFE wiper & snap-ring',
+    summary: 'Compact long-stroke 1.5" (DN40) cartridge valve guide sleeve with sintered bronze inner bush, triple O-ring seals, and retaining circlip.',
+    proceduralDisclaimer: PROCEDURAL_MODEL_DISCLAIMER,
+    parts: [
+      { id: 'cartridge-guide-body', label: '1.5" Cartridge Guide Body', role: 'Compact long-stroke sleeve housing for 1.5" / DN40 stem', material: 'Hardened SS316 / Alloy Steel' },
+      { id: 'sintered-bronze-bush', label: 'Sintered Bronze Inner Bush', role: 'Oil-impregnated 1.5" ID bearing track for low stem friction', material: 'Sintered Oilite Bronze' },
+      { id: 'cartridge-orings', label: 'Triple Cartridge O-Ring Seals', role: 'Seals outer sleeve OD inside bonnet bore against leak bypass', material: 'FKM Viton + NBR Backup' },
+      { id: 'wiper-snap-ring', label: 'Stem Wiper & Retaining Circlip', role: 'Locks 1.5" bush axially and scrapes scale off valve stem', material: 'Spring Steel + PTFE Wiper' },
+      { id: 'hex-collar-oil-port', label: 'Hex Wrench Collar & Grease Port', role: 'Allows cartridge removal with standard spanner + lube feed', material: 'Hardened Steel + Brass' },
+      { id: 'lower-pilot-nose', label: 'Chamfered Pilot Thrust Ring', role: 'Guides assembly alignment during rapid plant turnaround', material: 'Hardened Carbon Steel' },
+    ],
+    catalogMatchCategories: ['Ash Handling Spares', 'Industrial Valves'],
+    catalogMatchKeywords: ['1.5" guide', '1.5 inch guide', 'dn40 guide', 'guide bush', 'guide sleeve'],
+    fallbackImage: '/src/assets/images/part_ash_dome_valve_1797164314027.jpg',
+  },
+  {
+    id: 'valve-body-internal',
+    visualModelCode: 'VM-VLV-28',
+    name: 'Internal Valve Body Casting (Cutaway)',
+    shortName: 'Valve Body Spare',
+    family: 'valve-internals',
+    familyLabel: 'Valve Internals & Guides',
+    builderModule: 'valve-internals',
+    geometrySignature: 'Quarter-sectioned cast steel pressure shell, twin raised-face 8-bolt PN16 pipe flanges, internal replaceable SS316 seat ring pocket, top bonnet flange & spiral gasket, bottom drain plug',
+    summary: 'Sectioned ASTM A216 WCB internal valve body casting showing seat ring pocket, raised-face flanges, lower shaft guide, and bonnet mating neck.',
+    proceduralDisclaimer: PROCEDURAL_MODEL_DISCLAIMER,
+    parts: [
+      { id: 'valve-body-shell', label: 'Cast Steel Valve Body (Cutaway)', role: 'Pressure-retaining WCB shell sectioned to expose internal cavity', material: 'ASTM A216 WCB Cast Steel' },
+      { id: 'inlet-outlet-flanges', label: 'PN16 Inlet & Outlet Flanges', role: 'Raised-face machined pipe ends with 8-bolt circles', material: 'WCB Steel + Machined RF' },
+      { id: 'internal-seat-ring', label: 'Replaceable Internal Seat Ring', role: 'Hard-faced shutoff seat pocketed inside flow chamber', material: 'SS316 / Stellite 6 Trim' },
+      { id: 'bonnet-mating-flange', label: 'Top Bonnet Flange & Gasket', role: 'Bolted body-to-bonnet sealing ring with spiral gasket', material: 'WCB Flange + SS316/Graphite' },
+      { id: 'lower-body-guide', label: 'Internal Lower Shaft Guide Boss', role: 'Stabilizes shaft/plug tip inside high-velocity flow zone', material: 'Hardened Bronze / SS410' },
+      { id: 'bottom-drain-plug', label: 'Bottom Purge / Drain Plug', role: 'Allows ash slurry flushing and hydro-test draining', material: 'Forged Steel / Brass NPT' },
+    ],
+    catalogMatchCategories: ['Industrial Valves', 'Ash Handling Spares'],
+    catalogMatchKeywords: ['valve body', 'internal valve body', 'body casting', 'seat ring', 'gate valve', 'dome valve'],
+    fallbackImage: '/src/assets/images/part_process_industrial_valve_1797164315708.jpg',
+  },
+  {
+    id: 'valve-bonnet-internal',
+    visualModelCode: 'VM-VLV-29',
+    name: 'Internal Valve Bonnet & Stuffing Box',
+    shortName: 'Valve Bonnet Spare',
+    family: 'valve-internals',
+    familyLabel: 'Valve Internals & Guides',
+    builderModule: 'valve-internals',
+    geometrySignature: 'Domed bolted pressure cover plate, 8×B7/2H stud bolts & nuts, spiral-wound bottom gasket, vertical stuffing box tower, braided graphite packing rings, lantern ring, twin-bolt gland follower',
+    summary: 'Bolted WCB pressure-retaining valve bonnet spare with stuffing box, graphite packing stack, brass lantern ring, backseat guide bush, and gland follower.',
+    proceduralDisclaimer: PROCEDURAL_MODEL_DISCLAIMER,
+    parts: [
+      { id: 'bonnet-pressure-cover', label: 'Bolted Bonnet Cover & Neck', role: 'Upper pressure boundary housing with vertical stuffing box', material: 'ASTM A216 WCB Cast Steel' },
+      { id: 'bonnet-flange-gasket', label: 'Spiral-Wound Bonnet Gasket', role: 'Zero-leak pressure seal between valve body and bonnet flange', material: 'SS316 Winding + Graphite' },
+      { id: 'bonnet-flange-studs', label: 'Bonnet Studs & Hex Nuts (8 × B7)', role: 'Clamps bonnet flange to valve body against line pressure', material: 'ASTM A193 B7 / A194 2H' },
+      { id: 'stem-packing-stack', label: 'Graphite Packing & Lantern Ring', role: 'Stacked stem seals preventing fugitive leakage along shaft', material: 'Flexible Graphite + Brass' },
+      { id: 'backseat-guide-bush', label: 'Internal Backseat & Guide Bush', role: 'Centers operating shaft and isolates packing at full-open stop', material: 'SS410 / Phosphor Bronze' },
+      { id: 'gland-follower-flange', label: 'Packing Gland Follower & Bolts', role: 'Applies uniform axial preload to stem packing ring stack', material: 'SS304 / Forged Carbon Steel' },
+    ],
+    catalogMatchCategories: ['Industrial Valves', 'Ash Handling Spares'],
+    catalogMatchKeywords: ['valve bonnet', 'bonnet assembly', 'stuffing box', 'gland follower', 'packing', 'gate valve'],
+    fallbackImage: '/src/assets/images/part_process_industrial_valve_1797164315708.jpg',
+  },
 ];
 
 export const INDUSTRIAL_MODEL_MAP: Record<IndustrialModelId, IndustrialModelMeta> =
@@ -711,6 +837,21 @@ export function resolveVisualModelForPart(part: Pick<CatalogPart, 'name' | 'subT
     if (hay.includes('cylinder') || hay.includes('seal kit')) return 'hydraulic-cylinder';
     if (hay.includes('4we') || hay.includes('dsg') || hay.includes('directional')) return 'pneumatic-directional-valve';
     return 'hydraulic-gear-pump';
+  }
+  if (hay.includes('operating shaft') || (hay.includes('valve') && hay.includes('shaft'))) {
+    return 'valve-operating-shaft';
+  }
+  if ((hay.includes('1.5"') || hay.includes('1.5 inch') || hay.includes('dn40')) && hay.includes('guide')) {
+    return 'valve-guide-1-5in';
+  }
+  if ((hay.includes('2"') || hay.includes('2 inch') || hay.includes('dn50')) && hay.includes('guide')) {
+    return 'valve-guide-2in';
+  }
+  if (hay.includes('valve bonnet') || hay.includes('stuffing box') || hay.includes('bonnet assembly')) {
+    return 'valve-bonnet-internal';
+  }
+  if (hay.includes('valve body') || hay.includes('body casting')) {
+    return 'valve-body-internal';
   }
   if (part.category === 'Industrial Valves') {
     return 'solenoid-valve';

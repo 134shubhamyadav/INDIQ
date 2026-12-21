@@ -67,6 +67,15 @@ function inferDiagramType(part: Pick<CatalogPart, 'diagramType' | 'category' | '
   if (part.diagramType) return part.diagramType;
   const text = `${part.name} ${part.subType}`.toLowerCase();
   if (text.includes('dome') && text.includes('seal')) return 'inflatable_seal';
+  if (text.includes('operating shaft') || (text.includes('valve') && text.includes('shaft'))) return 'operating_shaft';
+  if ((text.includes('1.5"') || text.includes('1.5 inch') || text.includes('dn40')) && text.includes('guide')) {
+    return 'valve_guide_1_5in';
+  }
+  if ((text.includes('2"') || text.includes('2 inch') || text.includes('dn50')) && text.includes('guide')) {
+    return 'valve_guide_2in';
+  }
+  if (text.includes('bonnet') || text.includes('stuffing box')) return 'valve_bonnet';
+  if (text.includes('valve body') || text.includes('body casting')) return 'valve_body';
   if (text.includes('dome')) return 'dome_valve';
   if (text.includes('knife gate')) return 'knife_gate_valve';
   if (text.includes('slurry') || text.includes('impeller') || text.includes('liner')) return 'slurry_impeller';

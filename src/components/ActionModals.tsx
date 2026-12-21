@@ -15,6 +15,14 @@ import { PartVisual } from './PartVisual';
 import { Industrial3DViewport } from './three/Industrial3DViewport';
 import { resolveVisualModelForPart } from './three/modelRegistry';
 
+const VALVE_OVERHAUL_KIT_IDS = [
+  'part-ahp-operating-shaft-dv200',
+  'part-ahp-guide-2in',
+  'part-ahp-guide-1-5in',
+  'part-vlv-body-dn200',
+  'part-vlv-bonnet-dn200',
+] as const;
+
 export function PartDetailModal({
   part,
   onClose,
@@ -28,9 +36,16 @@ export function PartDetailModal({
   onOpenSurplusRequest: (part: CatalogPart, offer: NearbySupplierOffer) => void;
   onOpenExpressHold?: (part: CatalogPart, offer: NearbySupplierOffer) => void;
 }) {
-  const { inventory, suppliers, comparePartIds, toggleComparePart, darkMode } = useIndiq();
+  const { catalogParts, inventory, suppliers, comparePartIds, toggleComparePart, darkMode } = useIndiq();
   const { addPartToCart } = useCart();
   const { distanceFromUserKm, estimatePickupMinutes, radiusKm } = useUserLocation();
+
+  const isValveInternalPart = (VALVE_OVERHAUL_KIT_IDS as readonly string[]).includes(part.id);
+  const valveKitParts = isValveInternalPart
+    ? VALVE_OVERHAUL_KIT_IDS.map((id) => catalogParts.find((p) => p.id === id)).filter(
+        (p): p is CatalogPart => Boolean(p)
+      )
+    : [];
 
   const partListings = inventory
     .filter((i) => i.partId === part.id)
@@ -126,7 +141,7 @@ export function PartDetailModal({
                 />
               ) : visualTab === 'diagram' ? (
                 <div className="rounded-lg overflow-hidden border border-[#09090B]/12 dark:border-[#F4F4F2]/12">
-                  <PartTechnicalDiagram part={part} className="w-full h-56" />
+                  <PartTechnicalDiagram part={part} className="w-full h-56" showActions />
                 </div>
               ) : (
                 <div className="rounded-lg overflow-hidden border border-[#09090B]/12 dark:border-[#F4F4F2]/12">
@@ -206,6 +221,24 @@ export function PartDetailModal({
                   <GitCompare className="w-3.5 h-3.5" />
                   {inCompare ? 'Remove from Compare' : 'Compare Specs'}
                 </button>
+                {valveKitParts.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      valveKitParts.forEach((kp, idx) => {
+                        addPartToCart(kp, {
+                          quantity: 1,
+                          notes: 'DN200 Valve Internals Overhaul Kit (5-part bundle)',
+                          openAfterAdd: idx === valveKitParts.length - 1,
+                        });
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md bg-[#09090B] dark:bg-zinc-800 hover:bg-zinc-800 dark:hover:bg-zinc-700 text-[#B8F34A] border border-[#B8F34A]/40 text-xs font-semibold cursor-pointer"
+                  >
+                    <Wrench className="w-3.5 h-3.5" />
+                    Add Full {valveKitParts.length}-Part Valve Kit
+                  </button>
+                )}
               </div>
             </div>
           </div>

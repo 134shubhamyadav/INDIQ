@@ -601,7 +601,7 @@ async function runValidationSuite() {
 
     recordCheck(
       11,
-      '24-Model 3D Registry, Distinct Procedural Geometry, Non-OEM Notice & Catalog Links',
+      `${INDUSTRIAL_MODEL_REGISTRY.length}-Model 3D Registry, Distinct Procedural Geometry, Non-OEM Notice & Catalog Links`,
       failures,
       `All ${INDUSTRIAL_MODEL_REGISTRY.length} lazy-loaded 3D models built & disposed cleanly (${totalBuiltParts} total sub-components), all linked to real catalog parts.`
     );

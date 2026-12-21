@@ -61,6 +61,8 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
   const [withinRadiusOnly, setWithinRadiusOnly] = useState(false);
   const [surplusOnly, setSurplusOnly] = useState(false);
   const [isoOnly, setIsoOnly] = useState(false);
+  const [directContactOnly, setDirectContactOnly] = useState(false);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [entityFilter, setEntityFilter] = useState<'all' | SupplierProfile['entityType']>('all');
   const [originAreaId, setOriginAreaId] = useState<string>('');
   const [sortMode, setSortMode] = useState<SortMode>(() =>
@@ -114,6 +116,12 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
         if (category !== 'All' && !s.categoriesSupplied.includes(category)) return false;
         if (surplusOnly && !s.sharesSurplusInventory) return false;
         if (isoOnly && !s.isIsoCertified) return false;
+        if (directContactOnly) {
+          const hasPhone = Boolean(s.contactPhone && s.contactPhone.trim().length >= 6 && !/placeholder|demo/i.test(s.contactPhone));
+          const hasEmail = Boolean(s.contactEmail && s.contactEmail.includes('@') && !/example\.com/i.test(s.contactEmail));
+          if (!hasPhone && !hasEmail) return false;
+        }
+        if (verifiedOnly && s.verificationLevel < 2) return false;
         if (entityFilter !== 'all' && s.entityType !== entityFilter) return false;
         if (q) {
           const hay = `${s.businessName} ${s.industrialAreaName} ${s.corridorLabel ?? ''} ${s.city} ${s.district} ${s.categoriesSupplied.join(' ')}`.toLowerCase();
@@ -150,6 +158,8 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
     radiusKm,
     surplusOnly,
     isoOnly,
+    directContactOnly,
+    verifiedOnly,
     entityFilter,
     originArea,
     distanceFromUserKm,
@@ -501,6 +511,28 @@ export function SupplierDirectoryView({ onOpenRfq }: SupplierDirectoryViewProps)
             />
             <Award className="w-3.5 h-3.5 text-emerald-600 dark:text-[#B8F34A]" />
             ISO Certified Only
+          </label>
+
+          <label className="inline-flex items-center gap-2 cursor-pointer text-zinc-700 dark:text-zinc-300 font-medium">
+            <input
+              type="checkbox"
+              checked={directContactOnly}
+              onChange={(e) => setDirectContactOnly(e.target.checked)}
+              className="rounded border-zinc-300 text-[#09090B] dark:text-[#B8F34A]"
+            />
+            <Phone className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+            Direct Contact Listed
+          </label>
+
+          <label className="inline-flex items-center gap-2 cursor-pointer text-zinc-700 dark:text-zinc-300 font-medium">
+            <input
+              type="checkbox"
+              checked={verifiedOnly}
+              onChange={(e) => setVerifiedOnly(e.target.checked)}
+              className="rounded border-zinc-300 text-[#09090B] dark:text-[#B8F34A]"
+            />
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-[#B8F34A]" />
+            Verified L2+
           </label>
         </div>
 

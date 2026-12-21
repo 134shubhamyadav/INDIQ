@@ -5,6 +5,7 @@ import {
   Calculator,
   CheckCircle2,
   Clock,
+  Database,
   FileText,
   FlaskConical,
   Image as ImageIcon,
@@ -33,6 +34,16 @@ import {
   calculateDowntimeExposure,
   rankOffersByTotalExposure,
 } from '../lib/downtimeEstimator';
+import {
+  acceptQuotationAndCreateOrderTransaction,
+  createRfq,
+  fetchLiveOrders,
+  fetchLiveQuotations,
+  fetchLiveRfqs,
+  respondToQuotation,
+  submitQuotation,
+  updateOrderStatus,
+} from '../lib/firestoreService';
 import { runMultiStagePartMatching } from '../lib/matchingEngine';
 import { extractSpecsDeterministically } from '../lib/specParser';
 import type {
@@ -133,14 +144,21 @@ export function LineDownIntelligenceView({
   onInspectPart,
   onOpenAuth,
 }: LineDownIntelligenceViewProps) {
-  const { notify } = useIndiq();
+  const { user, profile: userProfile, notify } = useIndiq();
   const { isDemoMode, activeDemoAccount, loginAsDemoRole, resetDemoSandbox, demoResetCount } = useDemo();
+  const isLiveFirestore = Boolean(user) && !isDemoMode;
 
   const [step, setStep] = useState<WorkflowStep>(1);
   const [inputText, setInputText] = useState('');
   const [targetDistrict, setTargetDistrict] = useState('Kolhapur');
   const [requiredQty, setRequiredQty] = useState(4);
   const [identifying, setIdentifying] = useState(false);
+  const [guidedBanner, setGuidedBanner] = useState<{
+    title: string;
+    safeCount: number;
+    rejectedCount: number;
+    conflictCount: number;
+  } | null>(null);
   const [pdfFileName, setPdfFileName] = useState<string | null>(null);
   const [pdfBase64, setPdfBase64] = useState<string | null>(null);
   const [imageFileName, setImageFileName] = useState<string | null>(null);
@@ -174,19 +192,47 @@ export function LineDownIntelligenceView({
   const [expeditedLogisticsInr, setExpeditedLogisticsInr] = useState(450);
   const [otherOpsCostInr, setOtherOpsCostInr] = useState(1200);
 
-  // Demo Procurement state backed by /api/procurement/*
+  // Procurement state: live Firestore when signed in, isolated /api/procurement/* in demo mode
   const [procLoading, setProcLoading] = useState(false);
   const [procBusy, setProcBusy] = useState(false);
+  const [procError, setProcError] = useState<string | null>(null);
   const [rfqs, setRfqs] = useState<RfqRecord[]>([]);
   const [quotations, setQuotations] = useState<QuotationRecord[]>([]);
   const [orders, setOrders] = useState<ProcurementOrder[]>([]);
   const [confirmations, setConfirmations] = useState<DemoInventoryConfirmation[]>([]);
   const [newRfqNotes, setNewRfqNotes] = useState('Verify seal type, radial clearance, and gate-pass pickup readiness before dispatch.');
+  const [quoteDraftRfqId, setQuoteDraftRfqId] = useState<string | null>(null);
+  const [quoteUnitPrice, setQuoteUnitPrice] = useState(365);
+  const [quoteLeadHours, setQuoteLeadHours] = useState(2);
+  const [quoteValidDays, setQuoteValidDays] = useState(2);
+  const [quoteNotes, setQuoteNotes] = useState('Ready at dispatch counter — seal and clearance verified.');
 
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const imgInputRef = useRef<HTMLInputElement>(null);
 
   const loadProcurementState = useCallback(async () => {
+    setProcError(null);
+    if (isLiveFirestore && user) {
+      setProcLoading(true);
+      try {
+        const [liveRfqs, liveQuotes, liveOrders] = await Promise.all([
+          fetchLiveRfqs(user.uid),
+          fetchLiveQuotations(user.uid),
+          fetchLiveOrders(user.uid),
+        ]);
+        setRfqs(liveRfqs);
+        setQuotations(liveQuotes);
+        setOrders(liveOrders);
+        setConfirmations([]);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unable to load Firestore procurement records.';
+        setProcError(message.includes('permission') ? 'Firestore permission denied — verify your email address or sign in again.' : 'Could not load live procurement records from Firestore.');
+      } finally {
+        setProcLoading(false);
+      }
+      return;
+    }
+
     if (!isDemoMode) return;
     setProcLoading(true);
     try {
@@ -206,7 +252,7 @@ export function LineDownIntelligenceView({
     } finally {
       setProcLoading(false);
     }
-  }, [isDemoMode]);
+  }, [isDemoMode, isLiveFirestore, user]);
 
   useEffect(() => {
     void loadProcurementState();
@@ -350,18 +396,82 @@ export function LineDownIntelligenceView({
     }
   };
 
-  const handleLoadDemoScenario = async () => {
-    setInputText(DEMO_SCENARIO_INPUT.text);
-    setTargetDistrict(DEMO_SCENARIO_INPUT.district);
-    setRequiredQty(DEMO_SCENARIO_INPUT.qty);
+  const handleRunGuidedDemo = async (
+    overrideText = DEMO_SCENARIO_INPUT.text,
+    overrideDistrict = DEMO_SCENARIO_INPUT.district,
+    overrideQty = DEMO_SCENARIO_INPUT.qty,
+    label = 'Kolhapur 6205-2RSH Bearing Failure'
+  ) => {
+    setInputText(overrideText);
+    setTargetDistrict(overrideDistrict);
+    setRequiredQty(overrideQty);
     setPdfBase64(null);
     setPdfFileName(null);
     setImageBase64(null);
     setImageFileName(null);
-    if (!isDemoMode) {
-      await loginAsDemoRole('industrial_buyer');
+    setIdentifying(true);
+    try {
+      if (!user && !isDemoMode) {
+        await loginAsDemoRole('industrial_buyer');
+      }
+      let extracted: ExtractedSpecProfile;
+      try {
+        const res = await fetch('/api/linedown/identify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ inputText: overrideText, district: overrideDistrict }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { profile: ExtractedSpecProfile };
+          extracted = data.profile;
+        } else {
+          extracted = extractSpecsDeterministically(overrideText, 'text');
+        }
+      } catch {
+        extracted = extractSpecsDeterministically(overrideText, 'text');
+      }
+
+      setProfile(extracted);
+      const nextEditable = {
+        mpn: extracted.mpn ?? '',
+        category: extracted.category ?? '',
+        manufacturer: extracted.manufacturer ?? '',
+        innerDiameterMm: extracted.dimensionsMm?.innerDiameterMm ? String(extracted.dimensionsMm.innerDiameterMm) : '',
+        outerDiameterMm: extracted.dimensionsMm?.outerDiameterMm ? String(extracted.dimensionsMm.outerDiameterMm) : '',
+        widthMm: extracted.dimensionsMm?.widthMm ? String(extracted.dimensionsMm.widthMm) : '',
+        sealType: extracted.specs.sealType ?? '',
+        clearance: extracted.specs.clearance ?? '',
+        voltage: extracted.specs.voltage ?? '',
+        powerKw: extracted.specs.powerKw ?? '',
+        pressureBar: extracted.specs.pressureBar ?? '',
+        ratio: extracted.specs.ratio ?? '',
+        material: extracted.specs.material ?? '',
+      };
+      setEditableSpecs(nextEditable);
+
+      const results = runMatchFromEditable(nextEditable, overrideDistrict);
+      const rejectedCount = results.filter((r) => r.compatibilityClassification === 'incompatible').length;
+      const safeCount = results.length - rejectedCount;
+      setGuidedBanner({
+        title: label,
+        safeCount,
+        rejectedCount,
+        conflictCount: extracted.conflicts?.length ?? 0,
+      });
+      setStep(extracted.conflicts && extracted.conflicts.length > 0 ? 2 : 3);
+      notify(
+        extracted.conflicts && extracted.conflicts.length > 0
+          ? `Caught ${extracted.conflicts.length} conflicting spec(s) — review Step 2 before sourcing.`
+          : `Guided demo ready: ${safeCount} candidate(s) matched, ${rejectedCount} unsafe substitute(s) blocked.`,
+        'success'
+      );
+    } finally {
+      setIdentifying(false);
     }
-    await handleIdentifyComponent(DEMO_SCENARIO_INPUT.text, DEMO_SCENARIO_INPUT.district);
+  };
+
+  const handleLoadDemoScenario = async () => {
+    await handleRunGuidedDemo();
   };
 
   const compatibleMatches = useMemo(
@@ -452,7 +562,7 @@ export function LineDownIntelligenceView({
   ]);
 
   const ensureDemoBuyerOrPrompt = async (): Promise<boolean> => {
-    if (isDemoMode) return true;
+    if (isLiveFirestore || isDemoMode) return true;
     const started = await loginAsDemoRole('industrial_buyer');
     if (!started) {
       notify('Start a Demo Sandbox session or sign in to execute procurement actions.', 'error');
@@ -465,7 +575,33 @@ export function LineDownIntelligenceView({
     if (!selectedMatch) return;
     if (!(await ensureDemoBuyerOrPrompt())) return;
     setProcBusy(true);
+    setProcError(null);
     try {
+      if (isLiveFirestore && user) {
+        if (!user.emailVerified) {
+          setProcError('Verify your email address before creating live Firestore RFQs.');
+          notify('Email verification required for live Firestore writes.', 'error');
+          return;
+        }
+        const created = await createRfq({
+          buyerName: userProfile?.displayName || user.displayName || 'Plant Engineer',
+          buyerOrg: userProfile?.organizationName || 'Maharashtra Industrial Unit',
+          partId: selectedMatch.part.id,
+          partSku: selectedMatch.part.sku,
+          partName: selectedMatch.part.name,
+          category: selectedMatch.part.category,
+          quantity: requiredQty,
+          urgency: 'breakdown_critical',
+          targetDistrict,
+          targetIndustrialArea: `${targetDistrict} MIDC`,
+          technicalNotes: newRfqNotes,
+          status: 'submitted',
+        });
+        notify(`Saved ${created.rfqNumber} to Firestore.`, 'success');
+        await loadProcurementState();
+        return;
+      }
+
       const res = await apiFetch('/api/procurement/rfqs', {
         method: 'POST',
         body: JSON.stringify({
@@ -488,6 +624,51 @@ export function LineDownIntelligenceView({
       }
       notify(`Created ${body.rfq.rfqNumber} in isolated demo sandbox.`, 'success');
       await loadProcurementState();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not create RFQ.';
+      setProcError(msg.includes('permission') ? 'Firestore rules blocked this RFQ write — ensure your email is verified.' : msg);
+      notify('Could not save RFQ.', 'error');
+    } finally {
+      setProcBusy(false);
+    }
+  };
+
+  const handleSubmitLiveQuote = async (rfq: RfqRecord) => {
+    if (!isLiveFirestore || !user) return;
+    if (!user.emailVerified) {
+      setProcError('Verify your email address before submitting live Firestore quotations.');
+      return;
+    }
+    setProcBusy(true);
+    setProcError(null);
+    try {
+      const validUntil = new Date(Date.now() + Math.max(1, quoteValidDays) * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      await submitQuotation({
+        rfqId: rfq.id,
+        rfqNumber: rfq.rfqNumber,
+        partId: rfq.partId,
+        partSku: rfq.partSku,
+        partName: rfq.partName,
+        buyerUid: rfq.buyerUid,
+        supplierName: userProfile?.organizationName || user.displayName || 'Verified Supplier',
+        unitPriceInr: Math.max(1, Number(quoteUnitPrice) || 1),
+        quantity: rfq.quantity,
+        confirmedQuantity: rfq.quantity,
+        leadTimeHours: Math.max(1, Number(quoteLeadHours) || 1),
+        availabilityStatus: 'in_stock',
+        availabilityConfirmation: 'full_stock',
+        validUntil,
+        notes: quoteNotes.trim() || 'Stock confirmed for immediate dispatch.',
+      });
+      setQuoteDraftRfqId(null);
+      notify(`Quotation saved to Firestore for ${rfq.rfqNumber}.`, 'success');
+      await loadProcurementState();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not save quotation to Firestore.';
+      setProcError(msg);
+      notify('Could not submit quotation.', 'error');
     } finally {
       setProcBusy(false);
     }
@@ -495,7 +676,26 @@ export function LineDownIntelligenceView({
 
   const handleAcceptQuote = async (quoteId: string) => {
     setProcBusy(true);
+    setProcError(null);
     try {
+      if (isLiveFirestore && user) {
+        const quote = quotations.find((q) => q.id === quoteId);
+        if (!quote) return;
+        const rfq = rfqs.find((r) => r.id === quote.rfqId);
+        const order = await acceptQuotationAndCreateOrderTransaction({
+          quote,
+          rfq,
+          buyerOrg: userProfile?.organizationName || user.displayName || 'Maharashtra Industrial Unit',
+          deliveryDistrict: rfq?.targetDistrict || targetDistrict,
+          expectedDeliveryDate: new Date(Date.now() + quote.leadTimeHours * 3_600_000)
+            .toISOString()
+            .slice(0, 10),
+        });
+        notify(`Order ${order.orderNumber} atomically saved to Firestore.`, 'success');
+        await loadProcurementState();
+        return;
+      }
+
       const res = await apiFetch(`/api/procurement/quotations/${encodeURIComponent(quoteId)}/accept`, {
         method: 'POST',
       });
@@ -506,13 +706,45 @@ export function LineDownIntelligenceView({
       }
       notify(`Order ${body.order?.orderNumber ?? ''} confirmed in demo sandbox.`, 'success');
       await loadProcurementState();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Quotation could not be accepted.';
+      setProcError(msg);
+      notify(msg.slice(0, 120), 'error');
+    } finally {
+      setProcBusy(false);
+    }
+  };
+
+  const handleRejectQuote = async (quoteId: string) => {
+    setProcBusy(true);
+    setProcError(null);
+    try {
+      if (isLiveFirestore && user) {
+        await respondToQuotation(quoteId, 'rejected');
+        notify('Quotation marked rejected in Firestore.', 'info');
+        await loadProcurementState();
+        return;
+      }
+      const res = await apiFetch(`/api/procurement/quotations/${encodeURIComponent(quoteId)}/reject`, {
+        method: 'POST',
+      });
+      if (res.ok) {
+        notify('Quotation rejected in demo sandbox.', 'info');
+        await loadProcurementState();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not reject quotation.';
+      setProcError(msg);
     } finally {
       setProcBusy(false);
     }
   };
 
   const handleAdvanceOrder = async (order: ProcurementOrder) => {
-    const nextMap: Record<ProcurementOrder['status'], ProcurementOrder['status'] | null> = {
+    const nextMap: Record<
+      ProcurementOrder['status'],
+      'dispatched' | 'in_transit' | 'delivered' | null
+    > = {
       confirmed: 'dispatched',
       dispatched: 'in_transit',
       in_transit: 'delivered',
@@ -521,7 +753,14 @@ export function LineDownIntelligenceView({
     const nextStatus = nextMap[order.status];
     if (!nextStatus) return;
     setProcBusy(true);
+    setProcError(null);
     try {
+      if (isLiveFirestore && user) {
+        await updateOrderStatus(order.id, nextStatus);
+        notify(`Order ${order.orderNumber} updated to ${nextStatus.replace('_', ' ')} in Firestore.`, 'success');
+        await loadProcurementState();
+        return;
+      }
       const res = await apiFetch(`/api/procurement/orders/${encodeURIComponent(order.id)}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ status: nextStatus }),
@@ -533,6 +772,9 @@ export function LineDownIntelligenceView({
       }
       notify(`Order ${order.orderNumber} updated to ${nextStatus.replace('_', ' ')}.`, 'success');
       await loadProcurementState();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not advance order status.';
+      setProcError(msg);
     } finally {
       setProcBusy(false);
     }
@@ -540,6 +782,10 @@ export function LineDownIntelligenceView({
 
   const handleQuickConfirmStock = async (offer: NearbySupplierOffer) => {
     if (!selectedMatch) return;
+    if (isLiveFirestore) {
+      notify('Live supplier inventory confirmation is managed inside Seller Stock & Quotes.', 'info');
+      return;
+    }
     if (!isDemoMode) {
       await loginAsDemoRole('supplier');
     }
@@ -599,11 +845,12 @@ export function LineDownIntelligenceView({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            disabled={identifying}
             onClick={() => void handleLoadDemoScenario()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#09090B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-[#B8F34A] dark:text-[#09090B] cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#09090B] px-3.5 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60 dark:bg-[#B8F34A] dark:text-[#09090B] cursor-pointer"
           >
-            <FlaskConical className="h-3.5 w-3.5" />
-            Load Demo: 6205-2RSH Bearing Failure
+            {identifying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Zap className="h-3.5 w-3.5" />}
+            Run Guided Demo: 6205-2RSH
           </button>
           {isDemoMode && (
             <button
@@ -617,6 +864,43 @@ export function LineDownIntelligenceView({
           )}
         </div>
       </div>
+
+      {guidedBanner && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-300 bg-sky-50/80 px-4 py-3 text-xs text-sky-950 dark:border-sky-800 dark:bg-sky-950/35 dark:text-sky-200">
+          <div className="flex flex-wrap items-center gap-2">
+            <Sparkles className="h-4 w-4 text-sky-700 dark:text-sky-300 shrink-0" />
+            <span className="font-semibold">Guided Breakdown Run:</span>
+            <span>{guidedBanner.title}</span>
+            <span className="font-mono text-[11px] opacity-80">
+              · {guidedBanner.safeCount} matched · {guidedBanner.rejectedCount} unsafe blocked
+              {guidedBanner.conflictCount > 0 ? ` · ${guidedBanner.conflictCount} spec conflict(s)` : ''}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setStep(2)}
+              className="rounded border border-sky-400/60 px-2.5 py-1 text-[11px] font-semibold hover:bg-sky-100 dark:hover:bg-sky-900/50 cursor-pointer"
+            >
+              Review Specs
+            </button>
+            <button
+              type="button"
+              onClick={() => setStep(6)}
+              className="rounded bg-[#09090B] px-2.5 py-1 text-[11px] font-semibold text-white dark:bg-[#B8F34A] dark:text-[#09090B] cursor-pointer"
+            >
+              Jump to Procurement →
+            </button>
+            <button
+              type="button"
+              onClick={() => setGuidedBanner(null)}
+              className="text-[11px] opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Stepper */}
       <nav aria-label="LineDown workflow steps" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
@@ -777,39 +1061,47 @@ export function LineDownIntelligenceView({
           {/* Quick Scenario Starters */}
           <div className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111317] lg:col-span-4 space-y-3">
             <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-zinc-500">
-              Sample Breakdown Cases
+              One-Click Breakdown Scenarios
             </h3>
             {[
               {
-                title: '6205-2RSH Bearing Failure (Demo)',
-                detail: 'Tests seal conflict rejection (2RS vs ZZ) & Kolhapur Shiroli MIDC sourcing',
+                title: '6205-2RSH Bearing Failure (Guided)',
+                detail: 'Blocks ZZ metal shield conflict & sources near Kolhapur Shiroli MIDC',
                 text: DEMO_SCENARIO_INPUT.text,
                 district: 'Kolhapur',
+                qty: 4,
               },
               {
                 title: 'Hydraulic Solenoid 4WE6 24V',
-                detail: 'Tests voltage mismatch rejection (24V DC vs 230V AC)',
+                detail: 'Tests voltage mismatch rejection (24V DC vs 230V AC) in Jalgaon',
                 text: 'Urgent Bosch Rexroth 4WE6 directional solenoid valve 24V DC 315 bar CETOP-3 for Jalgaon press breakdown',
                 district: 'Jalgaon',
+                qty: 2,
               },
               {
                 title: 'Conflicting Spec Guardrail Test',
                 detail: 'Intentionally passes 6205 with wrong bore 30mm + 2RS/ZZ conflict',
                 text: 'Need 6205 bearing ID 30mm OD 52mm width 15mm 2RS and ZZ shielded',
                 district: 'Pune',
+                qty: 2,
               },
             ].map((sample) => (
               <button
                 key={sample.title}
                 type="button"
-                onClick={() => {
-                  setInputText(sample.text);
-                  setTargetDistrict(sample.district);
-                }}
-                className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-left transition hover:border-sky-400 hover:bg-sky-50/40 dark:border-zinc-800 dark:bg-[#09090B] dark:hover:border-sky-700 cursor-pointer"
+                disabled={identifying}
+                onClick={() =>
+                  void handleRunGuidedDemo(sample.text, sample.district, sample.qty, sample.title)
+                }
+                className="w-full rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-left transition hover:border-sky-400 hover:bg-sky-50/40 disabled:opacity-60 dark:border-zinc-800 dark:bg-[#09090B] dark:hover:border-sky-700 cursor-pointer"
               >
-                <div className="text-xs font-bold text-[#09090B] dark:text-[#F4F4F2]">
-                  {sample.title}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#09090B] dark:text-[#F4F4F2]">
+                    {sample.title}
+                  </span>
+                  <span className="font-mono text-[10px] font-semibold text-sky-700 dark:text-[#B8F34A] shrink-0">
+                    Run →
+                  </span>
                 </div>
                 <div className="mt-0.5 text-[11px] text-zinc-600 dark:text-zinc-400">
                   {sample.detail}
@@ -1343,37 +1635,52 @@ export function LineDownIntelligenceView({
       {/* STEP 6 — End-to-End Emergency Procurement (Demo Sandbox API) */}
       {step === 6 && (
         <div className="space-y-6">
-          {!isDemoMode && (
+          {!isDemoMode && !isLiveFirestore && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
               <span>
-                Start the isolated server-signed Demo Sandbox to create RFQs, compare competing quotations (including expired-quote rejection), accept a quote, and progress order fulfillment end-to-end.
+                Sign in with your verified account to persist RFQs, quotations, and orders in <strong>Firestore</strong>, or launch the isolated server-signed Demo Sandbox for instant evaluation.
               </span>
               <div className="flex gap-2">
                 <button
                   type="button"
-                  onClick={() => void loginAsDemoRole('industrial_buyer')}
+                  onClick={onOpenAuth}
                   className="rounded-md bg-[#09090B] px-3 py-1.5 font-semibold text-white cursor-pointer"
                 >
-                  Start Buyer Sandbox
+                  Sign In (Firestore Live)
                 </button>
                 <button
                   type="button"
-                  onClick={onOpenAuth}
+                  onClick={() => void loginAsDemoRole('industrial_buyer')}
                   className="rounded-md border border-amber-700 px-3 py-1.5 font-semibold cursor-pointer"
                 >
-                  Sign In
+                  Start Demo Sandbox
                 </button>
               </div>
             </div>
           )}
 
-          {isDemoMode && (
+          {(isDemoMode || isLiveFirestore) && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-[#111317]">
                 <div>
-                  <div className="flex items-center gap-2 text-xs font-mono uppercase text-amber-700 dark:text-amber-400">
-                    <FlaskConical className="h-3.5 w-3.5" />
-                    Isolated Demo Procurement Sandbox · {activeDemoAccount?.roleLabel}
+                  <div
+                    className={`flex items-center gap-2 text-xs font-mono uppercase ${
+                      isLiveFirestore
+                        ? 'text-emerald-700 dark:text-[#B8F34A]'
+                        : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {isLiveFirestore ? (
+                      <>
+                        <Database className="h-3.5 w-3.5" />
+                        Firestore Live Mode · {user?.email}
+                      </>
+                    ) : (
+                      <>
+                        <FlaskConical className="h-3.5 w-3.5" />
+                        Isolated Demo Procurement Sandbox · {activeDemoAccount?.roleLabel}
+                      </>
+                    )}
                   </div>
                   <h2 className="mt-1 text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
                     Step 6 · RFQ → Quotation Comparison → Order → Delivery
@@ -1395,11 +1702,18 @@ export function LineDownIntelligenceView({
                       onClick={() => void handleCreateDemoRfq()}
                       className="inline-flex items-center gap-1.5 rounded-md bg-[#09090B] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-[#B8F34A] dark:text-[#09090B] cursor-pointer"
                     >
-                      Create RFQ for {selectedMatch.part.sku}
+                      {isLiveFirestore ? `Save RFQ to Firestore (${selectedMatch.part.sku})` : `Create RFQ for ${selectedMatch.part.sku}`}
                     </button>
                   )}
                 </div>
               </div>
+
+              {procError && (
+                <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{procError}</span>
+                </div>
+              )}
 
               {selectedMatch && (
                 <div className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#111317]">
@@ -1420,22 +1734,102 @@ export function LineDownIntelligenceView({
                 <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
                   Emergency RFQs ({rfqs.length})
                 </h3>
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                  {rfqs.map((rfq) => (
-                    <div key={rfq.id} className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#111317] space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-xs font-bold">{rfq.rfqNumber}</span>
-                        <span className="rounded bg-sky-100 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-900 dark:bg-sky-950 dark:text-sky-300">
-                          {rfq.status}
-                        </span>
+                {rfqs.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-xs text-zinc-500 dark:border-zinc-700">
+                    {isLiveFirestore
+                      ? 'No live RFQs in Firestore yet. Select a compatible spare part in Steps 1–3 and save an RFQ above.'
+                      : 'No RFQs in the sandbox yet.'}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {rfqs.map((rfq) => (
+                      <div key={rfq.id} className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-[#111317] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-xs font-bold">{rfq.rfqNumber}</span>
+                          <span className="rounded bg-sky-100 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-900 dark:bg-sky-950 dark:text-sky-300">
+                            {rfq.status}
+                          </span>
+                        </div>
+                        <div className="text-sm font-semibold">{rfq.partName}</div>
+                        <div className="text-xs text-zinc-500">
+                          Qty {rfq.quantity} · {rfq.targetIndustrialArea}, {rfq.targetDistrict} · {rfq.urgency}
+                        </div>
+                        {isLiveFirestore && !['fulfilled', 'cancelled', 'accepted'].includes(rfq.status) && (
+                          quoteDraftRfqId === rfq.id ? (
+                            <div className="mt-2 space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-[#09090B]">
+                              <div className="grid grid-cols-3 gap-2">
+                                <label className="text-[10px] text-zinc-500">
+                                  Unit ₹
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    value={quoteUnitPrice}
+                                    onChange={(e) => setQuoteUnitPrice(Math.max(1, Number(e.target.value) || 1))}
+                                    className="mt-0.5 w-full rounded border border-zinc-300 bg-white px-2 py-1 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-900"
+                                  />
+                                </label>
+                                <label className="text-[10px] text-zinc-500">
+                                  Lead (hrs)
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    value={quoteLeadHours}
+                                    onChange={(e) => setQuoteLeadHours(Math.max(1, Number(e.target.value) || 1))}
+                                    className="mt-0.5 w-full rounded border border-zinc-300 bg-white px-2 py-1 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-900"
+                                  />
+                                </label>
+                                <label className="text-[10px] text-zinc-500">
+                                  Valid (days)
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    value={quoteValidDays}
+                                    onChange={(e) => setQuoteValidDays(Math.max(1, Number(e.target.value) || 1))}
+                                    className="mt-0.5 w-full rounded border border-zinc-300 bg-white px-2 py-1 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-900"
+                                  />
+                                </label>
+                              </div>
+                              <input
+                                type="text"
+                                value={quoteNotes}
+                                onChange={(e) => setQuoteNotes(e.target.value)}
+                                className="w-full rounded border border-zinc-300 bg-white px-2 py-1 text-xs dark:border-zinc-700 dark:bg-zinc-900"
+                              />
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  disabled={procBusy}
+                                  onClick={() => void handleSubmitLiveQuote(rfq)}
+                                  className="rounded bg-emerald-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                                >
+                                  Save Quote to Firestore
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setQuoteDraftRfqId(null)}
+                                  className="rounded border border-zinc-300 px-2.5 py-1 text-[11px] dark:border-zinc-700 cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuoteDraftRfqId(rfq.id);
+                                setQuoteUnitPrice(Math.max(1, Math.round((selectedMatch?.part.referencePriceInr ?? 365))));
+                              }}
+                              className="inline-flex items-center gap-1 rounded border border-zinc-300 px-2.5 py-1 text-[11px] font-semibold hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-900 cursor-pointer"
+                            >
+                              Submit Supplier Quotation
+                            </button>
+                          )
+                        )}
                       </div>
-                      <div className="text-sm font-semibold">{rfq.partName}</div>
-                      <div className="text-xs text-zinc-500">
-                        Qty {rfq.quantity} · {rfq.targetIndustrialArea}, {rfq.targetDistrict} · {rfq.urgency}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Competing Quotations Comparison */}
@@ -1443,70 +1837,88 @@ export function LineDownIntelligenceView({
                 <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
                   Competing Quotations ({quotations.length})
                 </h3>
-                <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-                  {quotations.map((q) => {
-                    const isExpired = Date.parse(q.validUntil) <= Date.now();
-                    return (
-                      <div
-                        key={q.id}
-                        className={`flex flex-col justify-between rounded-xl border p-4 space-y-3 ${
-                          isExpired
-                            ? 'border-rose-300 bg-rose-50/40 dark:border-rose-900 dark:bg-rose-950/20'
-                            : q.status === 'accepted'
-                              ? 'border-emerald-400 bg-emerald-50/40 dark:border-emerald-800 dark:bg-emerald-950/20'
-                              : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111317]'
-                        }`}
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-[10px] font-semibold uppercase text-zinc-500">
-                              {q.rfqNumber}
-                            </span>
-                            <span
-                              className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                                isExpired && q.status === 'submitted'
-                                  ? 'bg-rose-200 text-rose-900'
-                                  : q.status === 'accepted'
-                                    ? 'bg-emerald-200 text-emerald-900'
-                                    : q.status === 'rejected'
-                                      ? 'bg-zinc-200 text-zinc-700'
-                                      : 'bg-sky-100 text-sky-900'
-                              }`}
-                            >
-                              {isExpired && q.status === 'submitted' ? 'expired' : q.status}
-                            </span>
-                          </div>
-                          <div className="text-sm font-bold">{q.supplierName}</div>
-                          <div className="grid grid-cols-2 gap-2 rounded bg-zinc-50 p-2 font-mono text-xs dark:bg-[#09090B]">
-                            <div>
-                              <span className="block text-[10px] text-zinc-500">Total</span>
-                              <span className="font-bold">₹{q.totalPriceInr.toLocaleString('en-IN')}</span>
+                {quotations.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-xs text-zinc-500 dark:border-zinc-700">
+                    {isLiveFirestore
+                      ? 'No quotations in Firestore yet. Submit a quotation on an open RFQ above to compare offers.'
+                      : 'No quotations in the sandbox yet.'}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                    {quotations.map((q) => {
+                      const isExpired = Date.parse(q.validUntil) <= Date.now();
+                      return (
+                        <div
+                          key={q.id}
+                          className={`flex flex-col justify-between rounded-xl border p-4 space-y-3 ${
+                            isExpired
+                              ? 'border-rose-300 bg-rose-50/40 dark:border-rose-900 dark:bg-rose-950/20'
+                              : q.status === 'accepted'
+                                ? 'border-emerald-400 bg-emerald-50/40 dark:border-emerald-800 dark:bg-emerald-950/20'
+                                : 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111317]'
+                          }`}
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-mono text-[10px] font-semibold uppercase text-zinc-500">
+                                {q.rfqNumber}
+                              </span>
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                                  isExpired && q.status === 'submitted'
+                                    ? 'bg-rose-200 text-rose-900'
+                                    : q.status === 'accepted'
+                                      ? 'bg-emerald-200 text-emerald-900'
+                                      : q.status === 'rejected'
+                                        ? 'bg-zinc-200 text-zinc-700'
+                                        : 'bg-sky-100 text-sky-900'
+                                }`}
+                              >
+                                {isExpired && q.status === 'submitted' ? 'expired' : q.status}
+                              </span>
                             </div>
-                            <div>
-                              <span className="block text-[10px] text-zinc-500">Lead Time</span>
-                              <span className="font-bold">{q.leadTimeHours} hrs</span>
+                            <div className="text-sm font-bold">{q.supplierName}</div>
+                            <div className="grid grid-cols-2 gap-2 rounded bg-zinc-50 p-2 font-mono text-xs dark:bg-[#09090B]">
+                              <div>
+                                <span className="block text-[10px] text-zinc-500">Total</span>
+                                <span className="font-bold">₹{q.totalPriceInr.toLocaleString('en-IN')}</span>
+                              </div>
+                              <div>
+                                <span className="block text-[10px] text-zinc-500">Lead Time</span>
+                                <span className="font-bold">{q.leadTimeHours} hrs</span>
+                              </div>
                             </div>
+                            <p className="text-[11px] text-zinc-600 dark:text-zinc-400">{q.notes}</p>
                           </div>
-                          <p className="text-[11px] text-zinc-600 dark:text-zinc-400">{q.notes}</p>
+                          {q.status === 'submitted' && (
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={procBusy}
+                                onClick={() => void handleAcceptQuote(q.id)}
+                                className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                                  isExpired
+                                    ? 'bg-rose-100 text-rose-900 hover:bg-rose-200'
+                                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                }`}
+                              >
+                                {isExpired ? 'Blocked (Expired)' : 'Accept & Order'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={procBusy}
+                                onClick={() => void handleRejectQuote(q.id)}
+                                className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-xs font-semibold text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800 cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          )}
                         </div>
-                        {q.status === 'submitted' && (
-                          <button
-                            type="button"
-                            disabled={procBusy}
-                            onClick={() => void handleAcceptQuote(q.id)}
-                            className={`w-full rounded-md px-3 py-1.5 text-xs font-semibold cursor-pointer ${
-                              isExpired
-                                ? 'bg-rose-100 text-rose-900 hover:bg-rose-200'
-                                : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                            }`}
-                          >
-                            {isExpired ? 'Try Accept (Blocked by Expiry Guard)' : 'Accept Quote & Create Order'}
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Confirmed Orders */}
@@ -1563,7 +1975,9 @@ export function LineDownIntelligenceView({
 
               <div className="flex items-center gap-2 text-[11px] text-zinc-500">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                Every action above runs inside the isolated, server-signed demo sandbox and can be reset in one click without affecting production records.
+                {isLiveFirestore
+                  ? 'Live records above are persisted directly in Firestore with atomic quote acceptance, expiry validation, and security rules.'
+                  : 'Every action above runs inside the isolated, server-signed demo sandbox and can be reset in one click without affecting production records.'}
               </div>
             </>
           )}

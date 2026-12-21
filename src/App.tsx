@@ -146,11 +146,10 @@ const LINE_DOWN_NAV: Array<{
   meta?: string;
   icon: typeof Search;
 }> = [
-  { id: 'linedown', label: 'LineDown Intelligence', icon: Zap },
+  { id: 'linedown', label: 'LineDown Intelligence', meta: 'Core', icon: Zap },
   { id: 'discover', label: 'Find Spares', icon: Search },
-  { id: 'network', label: 'INDIQ Network', icon: Users },
-  { id: 'pilot', label: 'Nearby Emergency Hub', icon: Compass },
-  { id: 'alerts', label: 'Urgent Alerts', icon: BellRing },
+  { id: 'suppliers', label: 'Nearby Map', icon: Compass },
+  { id: 'pilot', label: 'Emergency Hub', icon: Factory },
 ];
 
 const INTELLIGENCE_NAV: Array<{
@@ -159,19 +158,18 @@ const INTELLIGENCE_NAV: Array<{
   meta?: string;
   icon: typeof Search;
 }> = [
-  { id: 'suppliers', label: 'Nearby Map', icon: Compass },
   { id: 'parser', label: 'Spec Finder', icon: FileSearch },
   { id: 'compare', label: 'Compare Parts', icon: Scale },
   { id: 'catalog3d', label: '3D Assemblies', icon: Box },
-  { id: 'register-org', label: 'Register Organization', icon: Building2 },
+  { id: 'network', label: 'INDIQ Network', icon: Users },
+  { id: 'alerts', label: 'Urgent Alerts', icon: BellRing },
 ];
 
 const PUBLIC_TOP_LINKS: Array<{ id: AppView; label: string }> = [
   { id: 'linedown', label: 'LineDown' },
   { id: 'discover', label: 'Find Spares' },
-  { id: 'network', label: 'Network' },
-  { id: 'pilot', label: 'Emergency Hub' },
   { id: 'suppliers', label: 'Nearby Map' },
+  { id: 'pilot', label: 'Emergency Hub' },
 ];
 
 function IndiqShell() {
@@ -551,10 +549,10 @@ function IndiqShell() {
 
       {/* Focused Navigation Groups */}
       <nav aria-label="INDIQ application navigation" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
-        {/* GROUP 1: SPARE PARTS & NETWORK */}
+        {/* GROUP 1: CORE WORKFLOW */}
         <div className="space-y-1">
           <div className="px-3 pb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-400 dark:text-zinc-500">
-            DISCOVER &amp; NETWORK
+            CORE WORKFLOW
           </div>
           {LINE_DOWN_NAV.map((item) => (
             <NavigationItem
@@ -568,10 +566,10 @@ function IndiqShell() {
           ))}
         </div>
 
-        {/* GROUP 2: TOOLS & ONBOARDING */}
+        {/* GROUP 2: TOOLS & NETWORK */}
         <div className="space-y-1">
           <div className="px-3 pb-1 font-mono text-[10px] font-semibold tracking-wider text-zinc-400 dark:text-zinc-500">
-            TOOLS &amp; REGISTRY
+            TOOLS &amp; NETWORK
           </div>
           {INTELLIGENCE_NAV.map((item) => (
             <NavigationItem
@@ -601,6 +599,12 @@ function IndiqShell() {
             label="Seller Stock & Quotes"
             active={view === 'workspace' && activeRole === 'supplier'}
             onClick={() => openOperateWorkspace('supplier')}
+          />
+          <NavigationItem
+            icon={Building2}
+            label="Register Organization"
+            active={view === 'register-org'}
+            onClick={() => navigate('register-org')}
           />
 
           {/* Contextual Buyer/Supplier Sub-Navigation */}

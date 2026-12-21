@@ -640,6 +640,10 @@ export async function acceptQuotationAndCreateOrderTransaction(input: {
   if (input.quote.availabilityConfirmation === 'unavailable' || input.quote.availabilityStatus === 'out_of_stock') {
     throw new Error('Cannot convert an unavailable quotation into a purchase order.');
   }
+  const parsedExpiry = Date.parse(input.quote.validUntil);
+  if (!Number.isNaN(parsedExpiry) && parsedExpiry <= Date.now()) {
+    throw new Error('Quotation has expired and cannot be accepted. Request a refreshed quote.');
+  }
 
   const orderId = makeSafeId('ord');
   const orderNumber = `PO-INDQ-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
@@ -672,6 +676,10 @@ export async function acceptQuotationAndCreateOrderTransaction(input: {
       }
       if (qData.status !== 'submitted') {
         throw new Error(`Quotation is already ${String(qData.status)} — cannot accept twice.`);
+      }
+      const txExpiry = typeof qData.validUntil === 'string' ? Date.parse(qData.validUntil) : NaN;
+      if (!Number.isNaN(txExpiry) && txExpiry <= Date.now()) {
+        throw new Error('Quotation has expired — cannot accept.');
       }
 
       if (rfqRef) {

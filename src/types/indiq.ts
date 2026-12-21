@@ -89,7 +89,12 @@ export type PartDiagramType =
   | 'pneumatic_cylinder'
   | 'proximity_sensor'
   | 'filter_element'
-  | 'coupling_fastener';
+  | 'coupling_fastener'
+  | 'operating_shaft'
+  | 'valve_guide_2in'
+  | 'valve_guide_1_5in'
+  | 'valve_body'
+  | 'valve_bonnet';
 
 export type PartCategory =
   | 'Ash Handling Spares'

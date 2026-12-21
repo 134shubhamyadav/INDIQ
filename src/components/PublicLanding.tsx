@@ -41,6 +41,7 @@ import imgBoilerPulseValve from '../assets/images/part_boiler_pulse_valve_179716
 import imgPneumaticSensor from '../assets/images/part_pneumatic_sensor_kit_1797164318182.jpg';
 
 export type LandingNavigateTarget =
+  | 'linedown'
   | 'pilot'
   | 'board'
   | 'discover'
@@ -239,16 +240,15 @@ export function PublicLanding({
                   <span aria-hidden="true">·</span>
                   <span>95 MIDC Areas</span>
                   <span aria-hidden="true">·</span>
-                  <span>{catalogParts.length} Verified Spare Lines</span>
+                  <span>{catalogParts.length} Reference Catalog Lines</span>
                 </div>
 
                 <h1 className="font-display font-bold tracking-tight text-[#09090B] dark:text-[#F4F4F2] text-[clamp(2.25rem,4.4vw,3.75rem)] leading-[1.06] max-w-2xl">
-                  Find critical industrial spares nearby before downtime compounds.
+                  From machine breakdown to technically validated sourcing.
                 </h1>
 
                 <p className="text-base sm:text-lg text-zinc-600 dark:text-[#A1A1AA] leading-relaxed max-w-2xl">
-                  Search real-time local dealer and factory surplus inventory across Maharashtra.
-                  Verify exact 2D dimensions and 3D assemblies, then send structured RFQs in seconds.
+                  Identify failed industrial spares, block unsafe substitutes with hard engineering checks, inspect transparent provenance and stock freshness, and move straight to RFQ procurement.
                 </p>
               </FadeIn>
 
@@ -293,17 +293,17 @@ export function PublicLanding({
               <FadeIn immediate delay={0.24} y={12}>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <MagneticCtaButton
-                    label="Browse Nearby Spares"
-                    onClick={() => onNavigate('discover')}
+                    label="Launch LineDown Intelligence"
+                    onClick={() => onNavigate('linedown')}
                     variant={darkMode ? 'signal' : 'dark'}
                   />
                   <Button
                     variant="secondary"
                     size="md"
-                    onClick={() => onNavigate('catalog3d')}
+                    onClick={() => onNavigate('discover')}
                   >
-                    <Box className="w-4 h-4" />
-                    3D Assembly Studio
+                    <Search className="w-4 h-4" />
+                    Browse Spare Parts
                   </Button>
                   <Button
                     variant="ghost"

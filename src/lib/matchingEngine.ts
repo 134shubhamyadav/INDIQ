@@ -543,12 +543,7 @@ export function runMultiStagePartMatching(options: {
         stage = 'Stage 2 · Exact Manufacturer Part Number Match';
         confidence = 'exact_verified';
         matchingSpecs.push({ attribute: 'MPN', requested: intent.detectedMpnOrSku!, actual: part.mpn, status: 'match' });
-      } else if (mpnCompact.startsWith(mpnToken) || mpnToken.startsWith(mpnCompact) || partBaseMatch) {
-        engineeringScore = Math.max(engineeringScore, 88);
-        stage = 'Stage 2 · Base Model Series Match (Verify Suffixes)';
-        confidence = 'dimensional_match_verify_seal';
-        matchingSpecs.push({ attribute: 'MPN Series', requested: intent.detectedMpnOrSku!, actual: part.mpn, status: 'match' });
-      } else if (altCompacts.some((a) => a === mpnToken || a.includes(mpnToken) || mpnToken.includes(a))) {
+      } else if (altCompacts.some((a) => a === mpnToken)) {
         altMpnHit = true;
         engineeringScore = Math.max(engineeringScore, 86);
         stage = 'Stage 2 · Cross-Reference Alternative MPN Match';
@@ -559,6 +554,11 @@ export function runMultiStagePartMatching(options: {
           actual: part.altMpns.join(', '),
           status: 'match',
         });
+      } else if (mpnCompact.startsWith(mpnToken) || mpnToken.startsWith(mpnCompact) || partBaseMatch) {
+        engineeringScore = Math.max(engineeringScore, 88);
+        stage = 'Stage 2 · Base Model Series Match (Verify Suffixes)';
+        confidence = 'dimensional_match_verify_seal';
+        matchingSpecs.push({ attribute: 'MPN Series', requested: intent.detectedMpnOrSku!, actual: part.mpn, status: 'match' });
       }
     }
 
@@ -887,7 +887,7 @@ export function runMultiStagePartMatching(options: {
         confidence = 'exact_verified';
         confidenceBasis = exactSkuHit ? 'Exact catalog SKU match with zero conflicting specs.' : 'Exact manufacturer part number match with zero conflicting specs.';
       }
-    } else if (exactDim3dHit && !hasReviewWarning && differences.length === 0) {
+    } else if (exactDim3dHit && !altMpnHit && !hasReviewWarning && differences.length === 0) {
       classification = 'compatible_dimensional_match';
       safeToInstall = true;
       requiresHumanVerification = false;

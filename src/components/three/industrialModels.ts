@@ -88,6 +88,10 @@ export async function loadIndustrialModel(kind: IndustrialModelKind): Promise<TH
       const mod = await import('./builders/motorPumpBuilders');
       return mod.buildMotorPumpModel(canonicalId);
     }
+    case 'valve-internals': {
+      const mod = await import('./builders/valveInternalsBuilders');
+      return mod.buildValveInternalsModel(canonicalId);
+    }
     case 'other-equipment':
     default: {
       const mod = await import('./builders/equipmentBuilders');
