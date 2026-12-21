@@ -28,6 +28,7 @@ import type { AdminTab } from './AdminDashboard';
 
 export type CommandView =
   | 'landing'
+  | 'linedown'
   | 'pilot'
   | 'board'
   | 'discover'
@@ -110,6 +111,15 @@ export function CommandPaletteModal({
         keywords: 'home landing showcase 3d overview',
         icon: Home,
         action: () => onNavigate('landing'),
+      },
+      {
+        id: 'nav-linedown',
+        group: 'DISCOVER',
+        title: 'INDIQ LineDown Intelligence (6-Step Workflow)',
+        subtitle: 'From machine breakdown to spec verification, hard-constraint compatibility, downtime cost & RFQ',
+        keywords: 'linedown breakdown intelligence flagship workflow bearing failure rfq downtime',
+        icon: Zap,
+        action: () => onNavigate('linedown'),
       },
       {
         id: 'nav-pilot',

@@ -10,7 +10,6 @@ import {
   Box,
   Building2,
   ClipboardCheck,
-  Command,
   Compass,
   Database,
   Factory,
@@ -106,6 +105,11 @@ const OrganizationOnboardingView = lazy(() =>
     default: m.OrganizationOnboardingView,
   }))
 );
+const LineDownIntelligenceView = lazy(() =>
+  import('./components/LineDownIntelligenceView').then((m) => ({
+    default: m.LineDownIntelligenceView,
+  }))
+);
 const PartDiscoveryView = lazy(() =>
   import('./components/PartDiscoveryView').then((m) => ({ default: m.PartDiscoveryView }))
 );
@@ -142,9 +146,10 @@ const LINE_DOWN_NAV: Array<{
   meta?: string;
   icon: typeof Search;
 }> = [
+  { id: 'linedown', label: 'LineDown Intelligence', icon: Zap },
   { id: 'discover', label: 'Find Spares', icon: Search },
   { id: 'network', label: 'INDIQ Network', icon: Users },
-  { id: 'pilot', label: 'Nearby Emergency Hub', icon: Zap },
+  { id: 'pilot', label: 'Nearby Emergency Hub', icon: Compass },
   { id: 'alerts', label: 'Urgent Alerts', icon: BellRing },
 ];
 
@@ -162,11 +167,11 @@ const INTELLIGENCE_NAV: Array<{
 ];
 
 const PUBLIC_TOP_LINKS: Array<{ id: AppView; label: string }> = [
+  { id: 'linedown', label: 'LineDown' },
   { id: 'discover', label: 'Find Spares' },
-  { id: 'network', label: 'INDIQ Network' },
-  { id: 'pilot', label: 'Nearby Hub' },
+  { id: 'network', label: 'Network' },
+  { id: 'pilot', label: 'Emergency Hub' },
   { id: 'suppliers', label: 'Nearby Map' },
-  { id: 'register-org', label: 'Register Org' },
 ];
 
 function IndiqShell() {
@@ -860,9 +865,6 @@ function IndiqShell() {
               >
                 <Search className="w-3.5 h-3.5" />
                 <span>Search</span>
-                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#F4F4F2] dark:bg-[#18181B] border border-[#09090B]/10 dark:border-[#F4F4F2]/10">
-                  ⌘K
-                </span>
               </button>
 
               <CartTriggerButton />
@@ -998,9 +1000,6 @@ function IndiqShell() {
                   <Search className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">Search parts, dome valves, bearings, or specs...</span>
                 </span>
-                <span className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-[#09090B]/12 dark:border-[#F4F4F2]/14 font-mono text-[10px] text-zinc-500 dark:text-[#A1A1AA] shrink-0">
-                  <Command className="w-2.5 h-2.5" />K
-                </span>
               </button>
             </div>
 
@@ -1103,6 +1102,16 @@ function IndiqShell() {
                       onInspectPart={(p) => setInspectPart(p)}
                       onOpenRfq={(p) => setRfqPart(p)}
                       onOpenSearch={(q) => handleHeroSearch(q, 'All')}
+                    />
+                  )}
+
+                  {view === 'linedown' && (
+                    <LineDownIntelligenceView
+                      onOpenExpressHold={(part, offer, hourlyDowntimeInr) =>
+                        setExpressHoldTarget({ part, offer, hourlyDowntimeInr })
+                      }
+                      onInspectPart={(p) => setInspectPart(p)}
+                      onOpenAuth={() => navigate('auth')}
                     />
                   )}
 

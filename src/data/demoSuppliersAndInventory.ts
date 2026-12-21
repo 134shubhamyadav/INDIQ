@@ -20,8 +20,81 @@ import { MAHARASHTRA_DISTRICTS, MAHARASHTRA_INDUSTRIAL_AREAS } from './maharasht
  */
 const DISTRICT_ORDER_MAP = new Map(MAHARASHTRA_DISTRICTS.map((d, idx) => [d, idx]));
 
-const RAW_DEMO_SUPPLIERS: SupplierProfile[] = DISTRICT_SUPPLIER_SEEDS.map((s) => {
+function resolveSupplierQualityAndCertifications(
+  seed: { id: string; verificationLevel: 1 | 2 | 3 | 4 | 5; entityType: string; categoriesSupplied: PartCategory[] },
+  index: number
+): {
+  qualityRating: number;
+  ratingCount: number;
+  onTimeDeliveryRate: number;
+  isoCertifications: string[];
+  isIsoCertified: boolean;
+} {
+  const hash = (seed.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), index * 17)) % 100;
+  const isAutoHub = seed.categoriesSupplied.some((c) =>
+    ['Bearings', 'Motors', 'Gearboxes', 'Belts & Pulleys', 'Fasteners'].includes(c)
+  );
+  const isBoilerOrValve = seed.categoriesSupplied.some((c) =>
+    ['Boiler & Steam Spares', 'Industrial Valves', 'Filters'].includes(c)
+  );
+  const isElectricalOrSensor = seed.categoriesSupplied.some((c) =>
+    ['Electrical Components', 'Sensors'].includes(c)
+  );
+
+  let qualityRating: number;
+  let ratingCount: number;
+  let onTimeDeliveryRate: number;
+  const isoCertifications: string[] = [];
+
+  if (seed.verificationLevel === 5) {
+    qualityRating = 4.8 + ((hash % 3) * 0.1);
+    ratingCount = 65 + (hash % 85);
+    onTimeDeliveryRate = 96 + (hash % 4);
+    if (isAutoHub && (seed.entityType === 'authorized_dealer' || seed.entityType === 'participating_factory')) {
+      isoCertifications.push('ISO 9001:2015', 'IATF 16949');
+    } else if (isBoilerOrValve) {
+      isoCertifications.push('ISO 9001:2015', 'IBR Approved');
+    } else if (isElectricalOrSensor) {
+      isoCertifications.push('ISO 9001:2015', 'ISO 14001:2015');
+    } else {
+      isoCertifications.push('ISO 9001:2015', 'ISO 45001:2018');
+    }
+  } else if (seed.verificationLevel === 4) {
+    qualityRating = 4.5 + ((hash % 3) * 0.1);
+    ratingCount = 35 + (hash % 50);
+    onTimeDeliveryRate = 93 + (hash % 4);
+    if (hash % 5 !== 0) {
+      if (isAutoHub && hash % 2 === 0) {
+        isoCertifications.push('ISO 9001:2015', 'IATF 16949');
+      } else {
+        isoCertifications.push('ISO 9001:2015');
+      }
+    }
+  } else if (seed.verificationLevel === 3) {
+    qualityRating = 4.2 + ((hash % 3) * 0.1);
+    ratingCount = 18 + (hash % 30);
+    onTimeDeliveryRate = 89 + (hash % 4);
+    if (hash % 2 === 0) {
+      isoCertifications.push('ISO 9001:2015');
+    }
+  } else {
+    qualityRating = 3.8 + ((hash % 4) * 0.1);
+    ratingCount = 8 + (hash % 15);
+    onTimeDeliveryRate = 82 + (hash % 7);
+  }
+
+  return {
+    qualityRating: Number(qualityRating.toFixed(1)),
+    ratingCount,
+    onTimeDeliveryRate,
+    isoCertifications,
+    isIsoCertified: isoCertifications.length > 0,
+  };
+}
+
+const RAW_DEMO_SUPPLIERS: SupplierProfile[] = DISTRICT_SUPPLIER_SEEDS.map((s, idx) => {
   const area = MAHARASHTRA_INDUSTRIAL_AREAS.find((a) => a.id === s.industrialAreaId)!;
+  const qualityAndCert = resolveSupplierQualityAndCertifications(s, idx);
   return {
     id: s.id,
     businessName: s.businessName,
@@ -45,6 +118,11 @@ const RAW_DEMO_SUPPLIERS: SupplierProfile[] = DISTRICT_SUPPLIER_SEEDS.map((s) =>
     lastVerifiedDate: s.lastVerifiedDate,
     sharesSurplusInventory: s.sharesSurplusInventory,
     responseTimeHours: s.responseTimeHours,
+    qualityRating: qualityAndCert.qualityRating,
+    ratingCount: qualityAndCert.ratingCount,
+    onTimeDeliveryRate: qualityAndCert.onTimeDeliveryRate,
+    isoCertifications: qualityAndCert.isoCertifications,
+    isIsoCertified: qualityAndCert.isIsoCertified,
     isDemo: true,
   };
 });

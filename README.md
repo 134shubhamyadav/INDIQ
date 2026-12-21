@@ -1,113 +1,64 @@
-<div align="center">
+# INDIQ 2.0 — The Missing Spare Part
 
-<img src="public/indiq-logo.png" alt="INDIQ Logo" width="220" />
+> **"From machine breakdown to technically validated spare-part sourcing."**
 
-<br/>
-
-<!-- Animated Typing SVG -->
-<a href="https://github.com/134shubhamyadav/INDIQ">
-  <img src="https://readme-typing-svg.demolab.com?font=JetBrains+Mono&weight=600&size=20&duration=3000&pause=1000&color=38BDF8&center=true&vCenter=true&width=720&lines=36+Maharashtra+Districts+%E2%80%A2+397%2B+Verified+Suppliers;24+Interactive+3D+Industrial+CAD+Components;Real-Time+MIDC+Cluster+%26+Surplus+Inventory+Intelligence;Zero+Fabricated+Coordinates+%E2%80%A2+100%25+Provenance+Audited" alt="INDIQ Capabilities" />
-</a>
-
-<br/>
-
-<!-- Status & Tech Badges -->
-![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
-![Three.js](https://img.shields.io/badge/Three.js-3D%20Engine-000000?style=for-the-badge&logo=threedotjs&logoColor=white)
-![MapLibre](https://img.shields.io/badge/MapLibre-GIS-396CB2?style=for-the-badge&logo=mapbox&logoColor=white)
-![Vite](https://img.shields.io/badge/Vite-8.4-646CFF?style=for-the-badge&logo=vite&logoColor=white)
-![Firebase](https://img.shields.io/badge/Firebase-Firestore-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)
-![Vercel](https://img.shields.io/badge/Vercel-Ready-000000?style=for-the-badge&logo=vercel&logoColor=white)
-
-</div>
+INDIQ 2.0 is an industrial sourcing and emergency breakdown procurement platform built for manufacturing clusters across Maharashtra's 36 districts. It combines deterministic engineering specification parsing, hard-constraint compatibility validation, data-provenance transparency, downtime exposure modeling, and end-to-end RFQ → Quotation → Order workflows.
 
 ---
 
-## What is **INDIQ**?
+## Core Capabilities
 
-**INDIQ** is a next-generation industrial intelligence, supplier discovery, and interactive 3D component catalog platform engineered for **Maharashtra's 36-district manufacturing ecosystem**.
-
----
-
-## For Customers & Industrial Buyers
-
-<table>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Interactive 3D Part Explorer</h3>
-      <p>Inspect <b>24 procedural 3D industrial components</b>—valves, slurry pumps, precision bearings, gearboxes, motors, and conveyor systems—with real-time orbit, cutaway inspection, and GPU memory management.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>36-District Maharashtra GIS</h3>
-      <p>Navigate all <b>36 official Maharashtra districts</b> (LGD State Code 27) and <b>95 MIDC industrial areas</b> across 7 classifications with MapLibre GL vector mapping.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <h3>Verified Supplier Provenance</h3>
-      <p>Browse <b>397+ industrial companies</b> with strict verification levels, operating status, and source URLs. Zero fabricated coordinates or synthetic contacts.</p>
-    </td>
-    <td width="50%" valign="top">
-      <h3>Urgent Alerts & Surplus Board</h3>
-      <p>Discover surplus warehouse inventory, urgent procurement RFQs, and district-level supply chain bottlenecks in real time.</p>
-    </td>
-  </tr>
-</table>
+- **INDIQ LineDown Intelligence (6-Step Flagship Workflow)**:
+  1. **Identify Component** via part number, natural-language description, PDF technical drawing, or nameplate photo (with file-header validation and strict zero-fabrication rules).
+  2. **Verify Specifications** with explicit, inferred (labeled engineering rules), missing critical, and conflicting specification states, plus inline engineer override controls.
+  3. **Explainable Compatibility Gate** separating engineering constraints from text similarity — hard mismatches (bore/OD/width, `2RS` vs `ZZ` seal/shield, voltage, kW, pressure shortfall, gearbox ratio, nominal DN size, material) are strictly rejected as **Incompatible**.
+  4. **Supplier Discovery & Stock Freshness** with transparent 0–100 ranking breakdowns, stock confirmation timestamps, and clear 7-tier provenance labels.
+  5. **Downtime Cost Intelligence** (transparent editable **Estimate** model with output/hr, margin/unit or hourly loss override, baseline vs emergency ETA comparison, and formula steps).
+  6. **Emergency Procurement** end-to-end RFQ → competing quote comparison (including expired-quote rejection) → order confirmation → fulfillment state machine inside an isolated server-signed demo sandbox, plus 45-minute Express Hold gate-pass pickup.
+- **36-District Maharashtra Industrial Intelligence**: MapLibre GL vector visualization, MIDC registry lookup, and district research coverage tracking.
+- **Interactive 3D Industrial Assemblies**: 24 procedural Three.js mechanical component models for visual inspection.
+- **Server-Signed Isolated Demo Sandbox**: 7 role-specific sandbox sessions issued as short-lived HMAC-signed Bearer tokens held strictly in memory, isolated from production state, and resettable in one click.
 
 ---
 
-## For Clients & Enterprise Partners
+## Honest Dataset & Metrics Summary
 
-- **12-Point Automated Data Integrity**: Every dataset update is verified by `npm run validate` across 36 districts, 397 companies, 95 MIDC areas, and 36 Udyam records.
-- **Enterprise Security**: Firestore security rules are continuously linted with `@firebase/eslint-plugin-security-rules`.
-- **Cloud-Native Deployment**:
-  - **Vercel**: Pre-configured via `vercel.json` (`npm run build` -> `dist` with SPA routing). Set `GEMINI_API_KEY` and `APP_URL` in Vercel Environment Variables.
-  - **Docker**: Production-ready containerization via `Dockerfile` and `docker-compose.yml`.
+INDIQ enforces strict separation between reference datasets, unverified directory listings, and synthetic demonstration records.
 
-### System Architecture
+| Dataset | Count | Provenance Classification | Important Limitation |
+| :--- | :---: | :--- | :--- |
+| Reference Spare Parts Catalog | **174** parts | `reference_catalog` | Engineering reference metadata; verify OEM drawing before installation |
+| Maharashtra Districts | **36** districts | `officially_sourced` | LGD State Code 27 |
+| Operational Search Anchor Hubs | **70** areas | `officially_sourced` | Used for distance sorting (`MAHARASHTRA_INDUSTRIAL_AREAS`) |
+| MIDC Industrial Area Registry | **95** entries | `officially_sourced` | Reference registry (`MIDC_INDUSTRIAL_AREAS_REGISTRY`) |
+| Directory Company Profiles | **397** companies | `verified_company` / `unverified_directory` | **NOT confirmed stock-holding suppliers.** Only **16** have direct contacts, **306** are website-only, and **0** are geocoded |
+| Synthetic Demo Suppliers | **117** suppliers | `synthetic_demo_supplier` | Simulated for evaluation; ratings and ISO tags are labeled **Simulated demo metrics** |
+| Synthetic Demo Inventory Rows | **1,104** records | `synthetic_demo_inventory` | Sample stock only — never presented as live warehouse availability |
 
-```mermaid
-flowchart LR
-    U["Industrial Buyer / Supplier"] --> UI["React 19 + Tailwind CSS"]
-    UI --> GIS["MapLibre GL (36 Districts / 95 MIDC)"]
-    UI --> 3D["Three.js Procedural 3D Engine (24 Models)"]
-    UI --> API["Express + Vite Server"]
-    API --> DB["Firebase Firestore + Security Rules"]
-    API --> VAL["12-Point Data Integrity Suite"]
-```
+For complete provenance definitions, see [`docs/DATA_PROVENANCE.md`](docs/DATA_PROVENANCE.md). For system architecture, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ---
 
-## For Developers
-
-### Quick Start
+## Quick Start
 
 ```bash
-# 1. Clone the repository
-git clone https://github.com/134shubhamyadav/INDIQ.git
-cd INDIQ
-
-# 2. Install dependencies
 npm install
-
-# 3. Configure environment
 cp .env.example .env
-# Set GEMINI_API_KEY and APP_URL in .env
-
-# 4. Start development server
+# Optional: set GEMINI_API_KEY, APP_URL, and DEMO_SESSION_PASSCODE
 npm run dev
 ```
 
-### Scripts Reference
+The server starts on `http://localhost:3000` (Express API + Vite middleware in dev).
+
+---
+
+## Verification & Quality Scripts
 
 | Command | Purpose |
 | :--- | :--- |
-| `npm run dev` | Start Express + Vite dev server (`tsx server.ts`) |
-| `npm run build` | Build production bundle (`vite build`) |
-| `npm run lint` | Run TypeScript typecheck (`tsc --noEmit`) |
-| `npm run lint:rules` | Lint `firestore.rules` |
-| `npm run validate` | Run 12-point dataset & 3D catalog integrity suite |
-| `npm test` | Run Vitest unit & security test suite |
-
-
+| `npm run lint` | TypeScript strict typecheck (`tsc --noEmit`) |
+| `npm test` | Vitest unit, security, and ground-truth compatibility evaluation (`tests/indiq.test.ts`, `tests/indiqRound2.test.ts`) |
+| `npm run validate` | 12-point dataset & 3D catalog integrity suite |
+| `npm run lint:rules` | Firestore security rules linting |
+| `npm run test:api` | Live HTTP API & security verification against `http://127.0.0.1:3000` |
+| `npm run build` | Production build (`vite build`) |

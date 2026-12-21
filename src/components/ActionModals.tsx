@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Box, Camera, CheckCircle2, Clock, Factory, FileText, GitCompare, Loader2, Ruler, ShieldAlert, ShoppingCart, Wrench, X, Zap } from 'lucide-react';
+import { Award, Box, Camera, CheckCircle2, Clock, Factory, FileText, GitCompare, Loader2, Ruler, ShieldAlert, ShieldCheck, ShoppingCart, Star, Wrench, X, Zap } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useIndiq } from '../context/IndiqContext';
 import { useUserLocation } from '../context/LocationContext';
@@ -264,13 +264,18 @@ export function PartDetailModal({
                     status: inv.status,
                     isSurplus: inv.isSurplus,
                     verificationLevel: sup?.verificationLevel ?? 3,
+                    qualityRating: sup?.qualityRating ?? 4.5,
+                    ratingCount: sup?.ratingCount ?? 30,
+                    onTimeDeliveryRate: sup?.onTimeDeliveryRate ?? 95,
+                    isoCertifications: sup?.isoCertifications ?? (sup?.verificationLevel && sup.verificationLevel >= 4 ? ['ISO 9001:2015'] : []),
+                    isIsoCertified: sup?.isIsoCertified ?? ((sup?.isoCertifications?.length ?? 0) > 0),
                     lastConfirmedAt: inv.lastConfirmedAt,
                     freshnessLabel: freshness,
                     isDemo: inv.isDemo,
                   };
                   return (
                     <div key={inv.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs bg-white dark:bg-[#111317]">
-                      <div className="space-y-0.5">
+                      <div className="space-y-1">
                         <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2] flex flex-wrap items-center gap-1.5">
                           {inv.supplierType === 'repair_shop' ? (
                             <Wrench className="w-3.5 h-3.5 text-emerald-600 dark:text-[#B8F34A]" />
@@ -278,6 +283,18 @@ export function PartDetailModal({
                             <Factory className="w-3.5 h-3.5 text-amber-600" />
                           ) : null}
                           <span>{cleanName}</span>
+                          {sup?.isIsoCertified && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-mono font-medium text-emerald-700 dark:text-[#B8F34A] bg-emerald-500/10 dark:bg-[#B8F34A]/10 px-1.5 py-0.5 rounded">
+                              <Award className="w-3 h-3" />
+                              {sup.isoCertifications[0] || 'ISO Certified'}
+                            </span>
+                          )}
+                          {sup?.qualityRating && (
+                            <span className="inline-flex items-center gap-0.5 font-mono text-[11px] text-amber-600 dark:text-amber-400 font-medium tabular-nums">
+                              <Star className="w-3 h-3 fill-amber-400 text-amber-500" />
+                              {sup.qualityRating.toFixed(1)}
+                            </span>
+                          )}
                           {distKm !== null && (
                             <span
                               className={`font-mono text-[11px] tabular-nums ${
@@ -292,6 +309,14 @@ export function PartDetailModal({
                         </div>
                         <div className="text-zinc-500 dark:text-zinc-400 flex flex-wrap items-center gap-x-1.5">
                           <span>{inv.industrialAreaName}, {inv.district}</span>
+                          {sup?.onTimeDeliveryRate && (
+                            <>
+                              <span>·</span>
+                              <span className="font-mono text-[11px] text-zinc-600 dark:text-zinc-300 tabular-nums">
+                                {sup.onTimeDeliveryRate}% on-time
+                              </span>
+                            </>
+                          )}
                           <span>·</span>
                           <span>{INVENTORY_STATUS_LABELS[inv.status]} ({inv.quantity} {part.unit})</span>
                           <span>·</span>

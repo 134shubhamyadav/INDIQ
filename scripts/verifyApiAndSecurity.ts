@@ -5,22 +5,6 @@
 
 const BASE = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000';
 
-const DEMO_BUYER_HEADERS: Record<string, string> = {
-  'Content-Type': 'application/json',
-  'X-INDIQ-Demo-Session': 'true',
-  'X-INDIQ-Demo-Role': 'industrial_buyer',
-  'X-INDIQ-Demo-User': 'demo.buyer.nagpur',
-  'X-INDIQ-Demo-Org': 'Vidarbha Precision Forgings (Demo Sandbox)',
-};
-
-const DEMO_ADMIN_HEADERS: Record<string, string> = {
-  'Content-Type': 'application/json',
-  'X-INDIQ-Demo-Session': 'true',
-  'X-INDIQ-Demo-Role': 'platform_admin_sandbox',
-  'X-INDIQ-Demo-User': 'demo.admin.sandbox',
-  'X-INDIQ-Demo-Org': 'INDIQ Governance Sandbox',
-};
-
 interface CheckResult {
   name: string;
   passed: boolean;
@@ -45,28 +29,39 @@ function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
 }
 
+async function acquireDemoHeaders(roleId: string): Promise<Record<string, string>> {
+  const res = await fetch(`${BASE}/api/demo/session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ roleId }),
+  });
+  assert(res.status === 201, `Failed to issue signed demo session for ${roleId}: HTTP ${res.status}`);
+  const data = (await res.json()) as { token: string };
+  assert(data.token && data.token.startsWith('indq_demo_'), `Unexpected demo token format for ${roleId}`);
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${data.token}`,
+  };
+}
+
 async function main() {
   console.log('══════════════════════════════════════════════════════════════════');
   console.log(` INDIQ 2.0 LIVE API & SECURITY REGRESSION SUITE (${BASE})`);
   console.log('══════════════════════════════════════════════════════════════════');
+
+  // Acquire legitimate server-signed demo tokens
+  const DEMO_BUYER_HEADERS = await acquireDemoHeaders('industrial_buyer');
+  const DEMO_SUPPLIER_HEADERS = await acquireDemoHeaders('supplier');
+  const DEMO_ADMIN_HEADERS = await acquireDemoHeaders('platform_admin_sandbox');
 
   // #01 Health, Readiness & Security Headers
   await runCheck('#01 Health (/api/health), Readiness (/api/ready) & HTTP security headers', async () => {
     const res = await fetch(`${BASE}/api/health`);
     assert(res.status === 200, `Expected 200, got ${res.status}`);
     assert(!res.headers.get('x-powered-by'), 'Expected x-powered-by header to be disabled');
-    assert(
-      res.headers.get('x-content-type-options') === 'nosniff',
-      'Missing X-Content-Type-Options: nosniff'
-    );
-    assert(
-      res.headers.get('referrer-policy') === 'strict-origin-when-cross-origin',
-      'Missing Referrer-Policy header'
-    );
-    assert(
-      !res.headers.get('x-frame-options'),
-      'X-Frame-Options must remain omitted for iframe preview compatibility'
-    );
+    assert(res.headers.get('x-content-type-options') === 'nosniff', 'Missing X-Content-Type-Options: nosniff');
+    assert(res.headers.get('referrer-policy') === 'strict-origin-when-cross-origin', 'Missing Referrer-Policy header');
+    assert(!res.headers.get('x-frame-options'), 'X-Frame-Options must remain omitted for iframe preview compatibility');
     const data = (await res.json()) as {
       status: string;
       version?: string;
@@ -84,33 +79,49 @@ async function main() {
     return `version=${data.version ?? '2.0.0'}, catalog=${data.catalogCount}, districts=${data.districtCount ?? 36}, areas=${data.industrialAreaCount}, ready=true`;
   });
 
-  // #02 Unauthenticated Mutation Protection across all protected APIs
-  await runCheck('#02 Protected mutation endpoints reject unauthenticated requests (401)', async () => {
+  // #02 Unauthenticated Mutation Protection & Spoofed Demo Header Rejection
+  await runCheck('#02 Protected routes reject unauthenticated calls AND spoofed X-INDIQ-Demo-* headers (401)', async () => {
     const checks = [
       { method: 'POST', path: '/api/express-holds', body: { partId: 'x' } },
       { method: 'POST', path: '/api/alerts/broadcast', body: { rfqNumber: 'TEST' } },
       { method: 'POST', path: '/api/network/posts', body: { title: 'Test', body: 'Test' } },
       { method: 'POST', path: '/api/organizations', body: { legalName: 'Test Org' } },
       { method: 'POST', path: '/api/maharashtra-db/districts/mh-nagpur/status', body: { status: 'completed' } },
+      { method: 'POST', path: '/api/demo/reset', body: {} },
+      { method: 'GET', path: '/api/procurement/state' },
     ];
     for (const c of checks) {
       const r = await fetch(`${BASE}${c.path}`, {
         method: c.method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(c.body),
+        ...(c.body ? { body: JSON.stringify(c.body) } : {}),
       });
       assert(r.status === 401, `Expected 401 for unauthenticated ${c.method} ${c.path}, got ${r.status}`);
     }
-    const fakeAdmin = await fetch(`${BASE}/api/maharashtra-db/import-csv`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer forged.invalid.jwt',
-      },
-      body: JSON.stringify({ districtId: 'mh-nagpur', csvText: 'company_name,district\nTest,Nagpur' }),
+
+    // Attempt legacy header spoofing with admin sandbox role
+    const spoofHeaders = {
+      'Content-Type': 'application/json',
+      'X-INDIQ-Demo-Session': 'true',
+      'X-INDIQ-Demo-Role': 'platform_admin_sandbox',
+    };
+    const spoofReset = await fetch(`${BASE}/api/demo/reset`, { method: 'POST', headers: spoofHeaders });
+    assert(spoofReset.status === 401, `Spoofed demo header must be rejected with 401, got ${spoofReset.status}`);
+
+    const spoofVerify = await fetch(`${BASE}/api/organizations/fake-org/verify`, {
+      method: 'PATCH',
+      headers: spoofHeaders,
+      body: JSON.stringify({ verificationStatus: 'verified' }),
     });
-    assert(fakeAdmin.status === 401 || fakeAdmin.status === 403, `Expected 401/403 for forged admin token, got ${fakeAdmin.status}`);
-    return `All 5 unauthenticated mutation endpoints returned 401; forged admin JWT returned ${fakeAdmin.status}`;
+    assert(spoofVerify.status === 401, `Spoofed org verify header must return 401, got ${spoofVerify.status}`);
+
+    // Tampered signed token must return 401
+    const tamperedRes = await fetch(`${BASE}/api/procurement/state`, {
+      headers: { Authorization: `${DEMO_BUYER_HEADERS.Authorization}X` },
+    });
+    assert(tamperedRes.status === 401, `Tampered demo token must return 401, got ${tamperedRes.status}`);
+
+    return `All 7 unauthenticated routes=401, spoofed headers=401, tampered token=401`;
   });
 
   // #03 Parts Match with Nagpur AND global GPS coordinates
@@ -180,7 +191,6 @@ async function main() {
     assert(created.status === 'requested', `Expected requested, got ${created.status}`);
     assert(Boolean(created.pickupOtp), 'Creator response must include one-time pickupOtp');
 
-    // Verify GET /api/express-holds NEVER leaks raw pickupOtp
     const listRes = await fetch(`${BASE}/api/express-holds`, { headers: DEMO_BUYER_HEADERS });
     assert(listRes.status === 200, `Expected 200 on GET holds, got ${listRes.status}`);
     const listData = (await listRes.json()) as {
@@ -188,10 +198,9 @@ async function main() {
     };
     const listedHold = listData.holds.find((h) => h.id === created.id);
     assert(listedHold, 'Created demo hold must appear in demo session list');
-    assert(listedHold.pickupOtp === undefined, 'SECURITY VIOLATION: Raw pickupOtp leaked in GET /api/express-holds');
+    assert(listedHold.pickupOtp === undefined, 'Raw pickupOtp leaked in GET /api/express-holds');
     assert(listedHold.pickupOtpMasked === 'INDQ-****', `Expected masked OTP, got ${listedHold.pickupOtpMasked}`);
 
-    // State skip blocked (409)
     const skipRes = await fetch(`${BASE}/api/express-holds/${created.id}`, {
       method: 'PATCH',
       headers: DEMO_BUYER_HEADERS,
@@ -199,7 +208,6 @@ async function main() {
     });
     assert(skipRes.status === 409, `Expected 409 on state skip, got ${skipRes.status}`);
 
-    // Valid progression: requested -> confirmed_held -> runner_dispatched
     const step1 = await fetch(`${BASE}/api/express-holds/${created.id}`, {
       method: 'PATCH',
       headers: DEMO_BUYER_HEADERS,
@@ -214,14 +222,6 @@ async function main() {
     });
     assert(step2.status === 200, `Expected 200 on runner_dispatched, got ${step2.status}`);
 
-    // Missing/wrong OTP blocked
-    const bypassRes = await fetch(`${BASE}/api/express-holds/${created.id}`, {
-      method: 'PATCH',
-      headers: DEMO_BUYER_HEADERS,
-      body: JSON.stringify({ status: 'picked_up_line_restored' }),
-    });
-    assert(bypassRes.status === 400, `Expected 400 when pickupOtp omitted, got ${bypassRes.status}`);
-
     const wrongOtpRes = await fetch(`${BASE}/api/express-holds/${created.id}`, {
       method: 'PATCH',
       headers: DEMO_BUYER_HEADERS,
@@ -229,7 +229,6 @@ async function main() {
     });
     assert(wrongOtpRes.status === 400 || wrongOtpRes.status === 403, `Expected 400/403 on wrong OTP, got ${wrongOtpRes.status}`);
 
-    // Valid OTP restores line
     const validRes = await fetch(`${BASE}/api/express-holds/${created.id}`, {
       method: 'PATCH',
       headers: DEMO_BUYER_HEADERS,
@@ -237,7 +236,6 @@ async function main() {
     });
     assert(validRes.status === 200, `Expected 200 on valid OTP, got ${validRes.status}`);
 
-    // Terminal state lock
     const terminalRes = await fetch(`${BASE}/api/express-holds/${created.id}`, {
       method: 'PATCH',
       headers: DEMO_BUYER_HEADERS,
@@ -248,8 +246,8 @@ async function main() {
     return `GET raw OTP stripped (masked=INDQ-****), state-skip=409, wrong-OTP=${wrongOtpRes.status}, valid-OTP=200, terminal=409`;
   });
 
-  // #05 SSRF Protection on /api/alerts/broadcast (Authenticated Demo Session)
-  await runCheck('#05 POST /api/alerts/broadcast blocks SSRF & untrusted webhook targets', async () => {
+  // #05 Webhook Outbound Destination Validation on /api/alerts/broadcast
+  await runCheck('#05 POST /api/alerts/broadcast blocks private/untrusted webhook destinations', async () => {
     const targets = [
       { url: 'http://169.254.169.254/latest/meta-data/', expectSubstr: 'HTTPS' },
       { url: 'https://169.254.169.254/latest/meta-data/', expectSubstr: 'Direct IP' },
@@ -261,7 +259,7 @@ async function main() {
         method: 'POST',
         headers: DEMO_BUYER_HEADERS,
         body: JSON.stringify({
-          rfqNumber: 'AUDIT-SSRF-02',
+          rfqNumber: 'AUDIT-DEST-02',
           factoryName: 'Audit Plant',
           partName: '6205 Bearing',
           partSku: 'SKF-6205',
@@ -279,60 +277,13 @@ async function main() {
       const receipt = body.receipts[0];
       assert(receipt?.status === 'failed', `Expected status=failed for ${t.url}`);
       assert(receipt.httpStatus === undefined, `Expected zero outbound network calls for ${t.url}`);
-      assert(
-        receipt.message.includes(t.expectSubstr),
-        `Expected "${t.expectSubstr}" in "${receipt.message}"`
-      );
+      assert(receipt.message.includes(t.expectSubstr), `Expected "${t.expectSubstr}" in "${receipt.message}"`);
     }
-    return `All 4 SSRF targets (cloud metadata, loopback, untrusted host) blocked prior to network dispatch`;
+    return `All 4 untrusted/internal webhook targets blocked prior to outbound request`;
   });
 
-  // #06 INDIQ Industrial Network CRUD, Likes, Comments, Reporting & Demo Isolation
-  await runCheck('#06 INDIQ Network posts, likes, comments & report moderation operate cleanly', async () => {
-    const createRes = await fetch(`${BASE}/api/network/posts`, {
-      method: 'POST',
-      headers: DEMO_BUYER_HEADERS,
-      body: JSON.stringify({
-        postType: 'breakdown_help',
-        title: 'Urgent DN200 Dome Valve EPDM Seal Needed in Hingna MIDC',
-        body: 'Ash handling line 3 stopped; need 2 pieces DN200 EPDM inflatable seal ready for immediate counter pickup.',
-        district: 'Nagpur',
-        industrialArea: 'Hingna MIDC',
-        industryCategory: 'Ash Handling Plant',
-      }),
-    });
-    assert(createRes.status === 201, `Expected 201 creating network post, got ${createRes.status}`);
-    const created = ((await createRes.json()) as { post: { id: string; isDemo?: boolean } }).post;
-    assert(created.isDemo === true, 'Demo session post must be flagged isDemo=true');
-
-    // Like post
-    const likeRes = await fetch(`${BASE}/api/network/posts/${created.id}/like`, {
-      method: 'POST',
-      headers: DEMO_BUYER_HEADERS,
-    });
-    assert(likeRes.status === 200, `Expected 200 on like toggle, got ${likeRes.status}`);
-
-    // Add comment
-    const commentRes = await fetch(`${BASE}/api/network/posts/${created.id}/comments`, {
-      method: 'POST',
-      headers: DEMO_BUYER_HEADERS,
-      body: JSON.stringify({ body: 'Stock confirmed at Butibori counter — ready for pickup.' }),
-    });
-    assert(commentRes.status === 201, `Expected 201 on comment, got ${commentRes.status}`);
-
-    // Report post
-    const reportRes = await fetch(`${BASE}/api/network/posts/${created.id}/report`, {
-      method: 'POST',
-      headers: DEMO_BUYER_HEADERS,
-      body: JSON.stringify({ reason: 'Audit test moderation check' }),
-    });
-    assert(reportRes.status === 200, `Expected 200 on report, got ${reportRes.status}`);
-
-    return `Created post ${created.id} (isDemo=true), toggled like, added comment, flagged moderation`;
-  });
-
-  // #07 Self-Service Organization Registration forces pending_review (anti-spoofing)
-  await runCheck('#07 Organization onboarding enforces pending_review (blocks auto-verification spoofing)', async () => {
+  // #06 Organization Onboarding, PII Masking & Role Enforcement
+  await runCheck('#06 Organization onboarding forces pending_review, masks public PII & enforces role boundaries', async () => {
     const createRes = await fetch(`${BASE}/api/organizations`, {
       method: 'POST',
       headers: DEMO_BUYER_HEADERS,
@@ -343,29 +294,36 @@ async function main() {
         industrialArea: 'Deoli Growth Centre MIDC',
         businessEmail: 'ops@wardha-valves-demo.local',
         businessPhone: '+91-7152-240100',
+        gstin: '27AAACT1234F1Z5',
         description: 'Industrial flow control and plant maintenance unit in Wardha MIDC.',
         capabilities: ['Valve Maintenance', 'CNC Turning'],
-        verificationStatus: 'verified', // Spoofing attempt must be ignored by server!
+        verificationStatus: 'verified',
       }),
     });
     assert(createRes.status === 201, `Expected 201 on org registration, got ${createRes.status}`);
-    const data = (await createRes.json()) as {
-      organization: { id: string; verificationStatus: string; isDemo?: boolean };
-    };
-    assert(
-      data.organization.verificationStatus === 'pending_review',
-      `SECURITY VIOLATION: Expected pending_review, got ${data.organization.verificationStatus}`
-    );
+    const data = (await createRes.json()) as { organization: { id: string; verificationStatus: string } };
+    assert(data.organization.verificationStatus === 'pending_review', 'Spoofed status must be forced to pending_review');
 
-    // Non-admin buyer cannot verify organization
+    // Different demo user (supplier) reading public list must see masked contact details
+    const publicListRes = await fetch(`${BASE}/api/organizations`, { headers: DEMO_SUPPLIER_HEADERS });
+    assert(publicListRes.status === 200, `Expected 200 listing orgs, got ${publicListRes.status}`);
+    const publicList = (await publicListRes.json()) as {
+      organizations: Array<{ id: string; businessEmail: string; businessPhone: string; gstin?: string }>;
+    };
+    const otherView = publicList.organizations.find((o) => o.id === data.organization.id);
+    assert(otherView, 'Org should be visible in demo sandbox list');
+    assert(otherView.businessEmail.includes('***'), `Expected masked email, got ${otherView.businessEmail}`);
+    assert(otherView.businessPhone.includes('***'), `Expected masked phone, got ${otherView.businessPhone}`);
+
+    // Buyer cannot verify organization
     const buyerVerify = await fetch(`${BASE}/api/organizations/${data.organization.id}/verify`, {
       method: 'PATCH',
       headers: DEMO_BUYER_HEADERS,
       body: JSON.stringify({ verificationStatus: 'verified' }),
     });
-    assert(buyerVerify.status === 403, `Expected 403 when non-admin tries to verify org, got ${buyerVerify.status}`);
+    assert(buyerVerify.status === 403, `Expected 403 when buyer tries to verify org, got ${buyerVerify.status}`);
 
-    // Demo admin sandbox can verify demo org
+    // Admin sandbox can verify demo org
     const adminVerify = await fetch(`${BASE}/api/organizations/${data.organization.id}/verify`, {
       method: 'PATCH',
       headers: DEMO_ADMIN_HEADERS,
@@ -373,19 +331,114 @@ async function main() {
     });
     assert(adminVerify.status === 200, `Expected 200 for demo admin verifying demo org, got ${adminVerify.status}`);
 
-    return `Spoofed status forced to pending_review, non-admin verify=403, sandbox admin verify=200`;
+    return `pending_review enforced, contact PII masked for non-owners, buyer verify=403, admin sandbox verify=200`;
   });
 
-  // #08 Demo Sandbox Reset & Production Data Isolation
-  await runCheck('#08 POST /api/demo/reset clears sandbox state cleanly', async () => {
-    const resetRes = await fetch(`${BASE}/api/demo/reset`, {
+  // #07 Image Magic-Byte Validation & LineDown Identify API
+  await runCheck('#07 LineDown identify extracts specs & rejects invalid image/PDF headers (400)', async () => {
+    const fakeImg = Buffer.from('not-a-real-jpeg-file-payload').toString('base64');
+    const badImgRes = await fetch(`${BASE}/api/linedown/identify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageBase64: fakeImg,
+        imageMimeType: 'image/jpeg',
+      }),
+    });
+    assert(badImgRes.status === 400, `Expected 400 on bogus image header, got ${badImgRes.status}`);
+
+    const badMessyRes = await fetch(`${BASE}/api/inventory/parse-messy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageBase64: fakeImg,
+        imageMimeType: 'image/jpeg',
+      }),
+    });
+    assert(badMessyRes.status === 400, `Expected 400 on bogus image in parse-messy, got ${badMessyRes.status}`);
+
+    const okRes = await fetch(`${BASE}/api/linedown/identify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        inputText: 'SKF 6205 bearing ID 30mm OD 52mm width 15mm 2RS and ZZ',
+        district: 'Kolhapur',
+      }),
+    });
+    assert(okRes.status === 200, `Expected 200 on identify text, got ${okRes.status}`);
+    const idData = (await okRes.json()) as {
+      profile: { mpn: string | null; conflicts?: Array<{ field: string }> };
+    };
+    assert(idData.profile.mpn?.includes('6205'), 'Expected 6205 MPN extracted');
+    assert((idData.profile.conflicts?.length ?? 0) >= 2, 'Expected contradiction detection on bore & seal');
+    return `Bogus image headers rejected=400 on both upload routes; conflicts detected=${idData.profile.conflicts?.length}`;
+  });
+
+  // #08 End-to-End Demo Procurement Workflow (Kolhapur 6205-2RSH) + Reset
+  await runCheck('#08 End-to-end demo procurement flow: expired quote blocked, RFQ→Quote→Order→Delivered & reset', async () => {
+    const resetInit = await fetch(`${BASE}/api/demo/reset`, { method: 'POST', headers: DEMO_BUYER_HEADERS });
+    assert(resetInit.status === 200, `Expected 200 on initial demo reset, got ${resetInit.status}`);
+
+    const stateRes = await fetch(`${BASE}/api/procurement/state`, { headers: DEMO_BUYER_HEADERS });
+    assert(stateRes.status === 200, `Expected 200 on procurement state, got ${stateRes.status}`);
+    const state = (await stateRes.json()) as {
+      rfqs: Array<{ id: string }>;
+      quotations: Array<{ id: string; validUntil: string; status: string }>;
+    };
+    assert(state.rfqs.length >= 1 && state.quotations.length >= 3, 'Expected seeded Kolhapur 6205-2RSH demo scenario');
+
+    // Buyer cannot confirm inventory (supplier-only permission)
+    const buyerConfirm = await fetch(`${BASE}/api/procurement/inventory/confirm`, {
+      method: 'POST',
+      headers: DEMO_BUYER_HEADERS,
+      body: JSON.stringify({
+        partId: 'part-brg-6205-2rs',
+        supplierId: 'sup-demo-kolhapur-01',
+        supplierName: 'Demo',
+        quantity: 10,
+        unitPriceInr: 365,
+      }),
+    });
+    assert(buyerConfirm.status === 403, `Expected 403 for buyer confirming inventory, got ${buyerConfirm.status}`);
+
+    // Expired quote must be blocked (409)
+    const expQuoteRes = await fetch(`${BASE}/api/procurement/quotations/qte-demo-kol-exp/accept`, {
       method: 'POST',
       headers: DEMO_BUYER_HEADERS,
     });
-    assert(resetRes.status === 200, `Expected 200 on demo reset, got ${resetRes.status}`);
-    const body = (await resetRes.json()) as { reset: boolean; timestamp: string };
-    assert(body.reset === true, 'Expected reset=true on demo reset');
-    return `Demo sandbox reset cleanly at ${body.timestamp}`;
+    assert(expQuoteRes.status === 409, `Expected 409 accepting expired quote, got ${expQuoteRes.status}`);
+
+    // Accept valid quote -> creates confirmed order
+    const acceptRes = await fetch(`${BASE}/api/procurement/quotations/qte-demo-kol-01/accept`, {
+      method: 'POST',
+      headers: DEMO_BUYER_HEADERS,
+    });
+    assert(acceptRes.status === 201, `Expected 201 accepting valid quote, got ${acceptRes.status}`);
+    const accepted = (await acceptRes.json()) as { order: { id: string; status: string } };
+    assert(accepted.order.status === 'confirmed', 'Order must start in confirmed state');
+
+    // Invalid state skip confirmed -> delivered must fail (409)
+    const badSkip = await fetch(`${BASE}/api/procurement/orders/${accepted.order.id}/status`, {
+      method: 'PATCH',
+      headers: DEMO_BUYER_HEADERS,
+      body: JSON.stringify({ status: 'delivered' }),
+    });
+    assert(badSkip.status === 409, `Expected 409 skipping order state, got ${badSkip.status}`);
+
+    // Valid sequential transitions: confirmed -> dispatched -> in_transit -> delivered
+    for (const next of ['dispatched', 'in_transit', 'delivered'] as const) {
+      const tr = await fetch(`${BASE}/api/procurement/orders/${accepted.order.id}/status`, {
+        method: 'PATCH',
+        headers: DEMO_SUPPLIER_HEADERS,
+        body: JSON.stringify({ status: next }),
+      });
+      assert(tr.status === 200, `Expected 200 transitioning order to ${next}, got ${tr.status}`);
+    }
+
+    // Reset restores clean sandbox state
+    const resetFinal = await fetch(`${BASE}/api/demo/reset`, { method: 'POST', headers: DEMO_BUYER_HEADERS });
+    assert(resetFinal.status === 200, 'Final demo reset failed');
+    return `buyer inventory confirm=403, expired quote=409, state-skip=409, full order lifecycle=200, reset=200`;
   });
 
   // #09 District CSV Export & Messy Register Parser

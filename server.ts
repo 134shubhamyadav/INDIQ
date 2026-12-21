@@ -135,8 +135,21 @@ import {
   buildInitialNetworkPosts,
   loadPersistentRuntimeState,
   sanitizeHoldForList,
+  sanitizeOrganizationForPublic,
   savePersistentRuntimeState,
 } from './src/lib/runtimeStore.ts';
+import {
+  DEMO_TOKEN_PREFIX,
+  hasDemoPermission,
+  isValidDemoRoleId,
+  issueDemoSessionToken,
+  revokeDemoSession,
+  SERVER_DEMO_ACCOUNTS,
+  verifyConfiguredDemoPasscode,
+  verifyDemoSessionToken,
+  type DemoPermission,
+  type VerifiedDemoSession,
+} from './src/lib/demoSessionToken.ts';
 import {
   matchDraftLineToCatalog,
   parseMessyInventoryText,
@@ -145,11 +158,17 @@ import type {
   ExpressHoldRecord,
   ExpressHoldStatus,
   ExtractedSpecProfile,
+  InventoryStatus,
   MessyInventoryDraftItem,
   NetworkComment,
   NetworkPost,
   OrganizationProfile,
   PartCategory,
+  ProcurementAuditEvent,
+  ProcurementOrder,
+  QuotationRecord,
+  RfqRecord,
+  SupplierAvailabilityConfirmation,
   UrgentWebhookChannel,
 } from './src/types/indiq.ts';
 import { ALL_PART_CATEGORIES } from './src/types/indiq.ts';
@@ -172,12 +191,59 @@ app.set('trust proxy', 1);
 app.use(express.json({ limit: '6mb' }));
 
 // Baseline HTTP security headers (iframe-safe: omits X-Frame-Options so preview embedding works)
-app.use((_req, res, next) => {
+// Strictly avoids wildcard CORS on authenticated API endpoints.
+const allowedOrigins = new Set<string>(
+  [
+    process.env.APP_URL,
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+  ].filter((v): v is string => Boolean(v && v.trim()))
+);
+
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+  const origin = req.headers.origin;
+  if (origin && req.path.startsWith('/api/')) {
+    const reqHost = req.headers.host;
+    const isSameOrigin =
+      Boolean(reqHost) && (origin === `http://${reqHost}` || origin === `https://${reqHost}`);
+    if (allowedOrigins.has(origin) || isSameOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+    } else if (req.method === 'OPTIONS' || !['GET', 'HEAD'].includes(req.method)) {
+      res.status(403).json({ error: 'Cross-origin request rejected.' });
+      return;
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+  }
   next();
 });
+
+function isValidImageMagicBytes(buf: Buffer, mimeType?: string): boolean {
+  if (buf.byteLength < 12) return false;
+  const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  const isWebp =
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50;
+  if (mimeType === 'image/jpeg') return isJpeg;
+  if (mimeType === 'image/png') return isPng;
+  if (mimeType === 'image/webp') return isWebp;
+  return isJpeg || isPng || isWebp;
+}
 
 // Bounded in-memory rate limiters with automatic expired-entry pruning
 function createRateLimiter(options: { windowMs: number; maxRequests: number; message: string; maxKeys?: number }) {
@@ -227,6 +293,18 @@ const apiRateLimit = createRateLimiter({
   message: 'Rate limit exceeded. Please wait a minute and retry.',
 });
 
+const demoAuthRateLimit = createRateLimiter({
+  windowMs: 10 * 60_000,
+  maxRequests: 40,
+  message: 'Too many demo session requests. Please wait a few minutes.',
+});
+
+const parserRateLimit = createRateLimiter({
+  windowMs: 5 * 60_000,
+  maxRequests: 35,
+  message: 'Specification extraction rate limit reached. Please wait briefly and retry.',
+});
+
 const broadcastRateLimit = createRateLimiter({
   windowMs: 10 * 60_000,
   maxRequests: 15,
@@ -257,6 +335,8 @@ const MatchRequestSchema = z.object({
   originLng: z.number().min(-180).max(180).optional(),
   useAiParsing: z.boolean().optional().default(true),
   maxResults: z.number().int().min(1).max(50).optional().default(24),
+  isoCertifiedOnly: z.boolean().optional(),
+  minQualityRating: z.number().min(0).max(5).optional(),
 });
 
 const CompareRequestSchema = z.object({
@@ -445,7 +525,7 @@ app.post('/api/parts/match', async (req, res) => {
     return;
   }
 
-  const { query, category, district, originLat, originLng, useAiParsing, maxResults } = parsed.data;
+  const { query, category, district, originLat, originLng, useAiParsing, maxResults, isoCertifiedOnly, minQualityRating } = parsed.data;
   const baseIntent = parseQueryDeterministically(query);
 
   let aiOverride: Partial<typeof baseIntent> | undefined;
@@ -561,6 +641,8 @@ Only extract fields explicitly stated or unambiguously implied in standard indus
     inventory: INITIAL_DEMO_INVENTORY,
     parsedIntentOverride: aiOverride,
     maxResults,
+    isoCertifiedOnly,
+    minQualityRating,
   });
 
   res.json(output);
@@ -1378,9 +1460,62 @@ async function verifyFirebaseIdToken(
 }
 
 /**
- * Enforces verified Firebase Bearer auth for production mutations, OR explicit
- * isolated Demo Session routing (`X-INDIQ-Demo-Session: true`) that can NEVER
- * touch persistent production state.
+ * Attempts to resolve an optional authenticated caller (Firebase OR signed server-issued Demo Token)
+ * for read endpoints that personalize/redact responses without rejecting anonymous visitors.
+ * Never trusts raw X-INDIQ-Demo-* headers.
+ */
+async function resolveOptionalAuth(req: express.Request): Promise<{
+  isAuthenticated: boolean;
+  isDemoSession: boolean;
+  uid: string | null;
+  email: string | null;
+  isAdmin: boolean;
+  demoSession: VerifiedDemoSession | null;
+}> {
+  const authHeader = String(req.headers.authorization || '');
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    return { isAuthenticated: false, isDemoSession: false, uid: null, email: null, isAdmin: false, demoSession: null };
+  }
+  const token = match[1].trim();
+  if (token.startsWith(DEMO_TOKEN_PREFIX)) {
+    const demo = verifyDemoSessionToken(token);
+    if (!demo) {
+      return { isAuthenticated: false, isDemoSession: false, uid: null, email: null, isAdmin: false, demoSession: null };
+    }
+    return {
+      isAuthenticated: true,
+      isDemoSession: true,
+      uid: demo.uid,
+      email: demo.email,
+      isAdmin: false,
+      demoSession: demo,
+    };
+  }
+  try {
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified) {
+      return { isAuthenticated: false, isDemoSession: false, uid: null, email: null, isAdmin: false, demoSession: null };
+    }
+    const isAdmin =
+      verified.emailVerified && verified.email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+    return {
+      isAuthenticated: true,
+      isDemoSession: false,
+      uid: verified.uid,
+      email: verified.email,
+      isAdmin,
+      demoSession: null,
+    };
+  } catch {
+    return { isAuthenticated: false, isDemoSession: false, uid: null, email: null, isAdmin: false, demoSession: null };
+  }
+}
+
+/**
+ * Enforces verified Firebase Bearer auth for production mutations, OR a server-issued
+ * cryptographically signed Demo Sandbox Bearer token (`indq_demo_*`).
+ * Spoofed `X-INDIQ-Demo-Session` / `X-INDIQ-Demo-Role` headers are NEVER accepted.
  */
 async function requireVerifiedUserOrDemo(
   req: express.Request,
@@ -1389,41 +1524,161 @@ async function requireVerifiedUserOrDemo(
 ) {
   const authHeader = String(req.headers.authorization || '');
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
-  if (match) {
-    try {
-      const verified = await verifyFirebaseIdToken(match[1]);
-      if (!verified) {
-        res.status(401).json({ error: 'Invalid or expired authentication token.' });
-        return;
-      }
-      res.locals.authUser = verified;
-      res.locals.isDemoSession = false;
-      next();
-      return;
-    } catch {
-      res.status(503).json({ error: 'Authentication verification service temporarily unavailable.' });
-      return;
-    }
+  if (!match) {
+    res.status(401).json({
+      error:
+        'Authentication required. Sign in with your INDIQ account or start a server-signed Demo Sandbox session.',
+    });
+    return;
   }
 
-  const demoHeader = String(req.headers['x-indiq-demo-session'] || '').toLowerCase();
-  if (demoHeader === 'true') {
-    const demoRole = String(req.headers['x-indiq-demo-role'] || 'industrial_buyer').slice(0, 48);
+  const token = match[1].trim();
+  if (token.startsWith(DEMO_TOKEN_PREFIX)) {
+    const demo = verifyDemoSessionToken(token);
+    if (!demo) {
+      res.status(401).json({ error: 'Invalid, expired, or revoked demo sandbox session token.' });
+      return;
+    }
     res.locals.isDemoSession = true;
+    res.locals.demoSession = demo;
     res.locals.authUser = {
-      uid: `demo-${demoRole}`,
-      email: `${demoRole}@demo.indiq.local`,
+      uid: demo.uid,
+      email: demo.email,
       emailVerified: true,
     };
     next();
     return;
   }
 
-  res.status(401).json({
-    error:
-      'Authentication required. Sign in with your INDIQ account or enter Isolated Demo Mode to perform this action.',
-  });
+  try {
+    const verified = await verifyFirebaseIdToken(token);
+    if (!verified) {
+      res.status(401).json({ error: 'Invalid or expired authentication token.' });
+      return;
+    }
+    res.locals.authUser = verified;
+    res.locals.isDemoSession = false;
+    res.locals.demoSession = null;
+    next();
+  } catch {
+    res.status(503).json({ error: 'Authentication verification service temporarily unavailable.' });
+  }
 }
+
+function requireDemoPermission(permission: DemoPermission): express.RequestHandler {
+  return (req, res, next) => {
+    void requireVerifiedUserOrDemo(req, res, () => {
+      if (!res.locals.isDemoSession) {
+        next();
+        return;
+      }
+      const demo = res.locals.demoSession as VerifiedDemoSession | null;
+      if (!demo || !hasDemoPermission(demo, permission)) {
+        res.status(403).json({
+          error: `Your active demo role does not have permission for "${permission}".`,
+        });
+        return;
+      }
+      next();
+    });
+  };
+}
+
+// ==================== SERVER-ISSUED SIGNED DEMO SESSION API ====================
+
+const CreateDemoSessionSchema = z.object({
+  roleId: z.string().min(2).max(48).optional(),
+  username: z.string().min(2).max(80).optional(),
+  passcode: z.string().max(120).optional(),
+});
+
+const DEMO_ROLE_LABELS: Record<string, string> = {
+  industrial_buyer: 'Industrial Buyer',
+  procurement_manager: 'Procurement Manager',
+  supplier: 'Industrial Supplier',
+  manufacturer: 'OEM Manufacturer',
+  repair_shop: 'Repair Workshop',
+  org_admin: 'Organization Admin',
+  platform_admin_sandbox: 'Platform Admin (Sandbox)',
+};
+
+function formatPublicDemoSession(session: ReturnType<typeof verifyDemoSessionToken>) {
+  if (!session) return null;
+  return {
+    roleId: session.roleId,
+    username: session.username,
+    displayName: session.displayName,
+    roleLabel: DEMO_ROLE_LABELS[session.roleId] ?? session.workspaceRole,
+    workspaceRole: session.workspaceRole,
+    organizationName: session.organizationName,
+    district: session.district,
+    industrialArea: session.industrialArea,
+    expiresAt: new Date(session.expiresAt).toISOString(),
+    permissions: session.permissions,
+  };
+}
+
+app.post('/api/demo/session', demoAuthRateLimit, (req, res) => {
+  const parsed = CreateDemoSessionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid demo session request.' });
+    return;
+  }
+
+  const { roleId, username, passcode } = parsed.data;
+  if (!verifyConfiguredDemoPasscode(passcode)) {
+    res.status(401).json({ error: 'Invalid sandbox passcode.' });
+    return;
+  }
+
+  let resolvedRoleId = roleId;
+  if (!resolvedRoleId && username) {
+    const found = Object.values(SERVER_DEMO_ACCOUNTS).find(
+      (a) => a.username.toLowerCase() === username.trim().toLowerCase()
+    );
+    if (!found) {
+      res.status(404).json({ error: 'Demo username not found in sandbox catalog.' });
+      return;
+    }
+    resolvedRoleId = found.roleId;
+  }
+
+  if (!resolvedRoleId || !isValidDemoRoleId(resolvedRoleId)) {
+    res.status(400).json({ error: 'Unknown sandbox demo role.' });
+    return;
+  }
+
+  const { token, session } = issueDemoSessionToken(resolvedRoleId);
+  res.status(201).json({
+    token,
+    session: formatPublicDemoSession(session),
+  });
+});
+
+app.get('/api/demo/session', (req, res) => {
+  const match = String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i);
+  if (!match || !match[1].trim().startsWith(DEMO_TOKEN_PREFIX)) {
+    res.status(401).json({ error: 'Active signed demo session token required.' });
+    return;
+  }
+  const verified = verifyDemoSessionToken(match[1].trim());
+  if (!verified) {
+    res.status(401).json({ error: 'Invalid, expired, or revoked demo session token.' });
+    return;
+  }
+  res.json({ session: formatPublicDemoSession(verified) });
+});
+
+app.delete('/api/demo/session', (req, res) => {
+  const match = String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i);
+  if (match && match[1].trim().startsWith(DEMO_TOKEN_PREFIX)) {
+    const verified = verifyDemoSessionToken(match[1].trim());
+    if (verified) {
+      revokeDemoSession(verified.sid);
+    }
+  }
+  res.json({ revoked: true });
+});
 
 async function requireAdminAuth(
   req: express.Request,
@@ -1457,7 +1712,6 @@ async function requireAdminAuth(
 
 const DistrictStatusUpdateSchema = z.object({
   status: z.enum(['pending', 'in_progress', 'paused', 'completed', 'needs_reverification']),
-  actorEmail: z.string().email().max(200).optional(),
 });
 
 app.post('/api/maharashtra-db/districts/:districtId/status', requireAdminAuth, (req, res) => {
@@ -1477,6 +1731,7 @@ app.post('/api/maharashtra-db/districts/:districtId/status', requireAdminAuth, (
   const nextStatus = parsed.data.status as DistrictResearchStatus;
   const today = new Date().toISOString().slice(0, 10);
   const existing = mhProgressState[idx];
+  const actorEmail = String(res.locals.adminEmail || 'verified-admin');
 
   mhProgressState[idx] = {
     ...existing,
@@ -1486,7 +1741,7 @@ app.post('/api/maharashtra-db/districts/:districtId/status', requireAdminAuth, (
     last_updated_at: today,
   };
 
-  res.json({ progress: mhProgressState[idx] });
+  res.json({ progress: mhProgressState[idx], updatedBy: actorEmail });
 });
 
 const DistrictCsvImportSchema = z.object({
@@ -1694,15 +1949,24 @@ app.post('/api/inventory/parse-messy', async (req, res) => {
     return;
   }
 
+  if (imageBase64) {
+    const cleanCheckBase64 = imageBase64.replace(/^data:image\/[a-z+]+;base64,/i, '').trim();
+    const checkBuf = Buffer.from(cleanCheckBase64, 'base64');
+    if (checkBuf.byteLength > 4.5 * 1024 * 1024) {
+      res.status(413).json({ error: 'Register photo exceeds 4.5 MB limit. Compress or crop the image and retry.' });
+      return;
+    }
+    if (!isValidImageMagicBytes(checkBuf, imageMimeType)) {
+      res.status(400).json({
+        error: 'Uploaded image content does not match a valid JPEG, PNG, or WEBP file header.',
+      });
+      return;
+    }
+  }
+
   if (imageBase64 && ai) {
     try {
       const cleanBase64 = imageBase64.replace(/^data:image\/[a-z+]+;base64,/i, '').trim();
-      const buf = Buffer.from(cleanBase64, 'base64');
-      if (buf.byteLength > 4.5 * 1024 * 1024) {
-        res.status(413).json({ error: 'Register photo exceeds 4.5 MB limit. Compress or crop the image and retry.' });
-        return;
-      }
-
       const ocrPrompt = `You are digitizing a real Indian industrial storekeeper's spare-parts stock register, shelf photo, or handwritten notebook from a Maharashtra MIDC / MIHAN factory or repair shop.
 Extract EVERY legible spare-part line item with its raw text, description/part code, quantity (integer, default 1 if unreadable), unit price in INR (0 if not written), rack/bin/shelf code (empty if not written), and whether it looks like unused surplus/overstock.
 Never invent lines that are not visible in the image.`;
@@ -1936,12 +2200,177 @@ const INITIAL_DEMO_EXPRESS_HOLDS: ExpressHoldRecord[] = [
   },
 ];
 
+// ==================== DETERMINISTIC DEMO PROCUREMENT SCENARIO (KOLHAPUR 6205-2RSH) ====================
+
+interface DemoConfirmedInventoryOverride {
+  inventoryId: string;
+  partId: string;
+  supplierId: string;
+  supplierName: string;
+  quantity: number;
+  unitPriceInr: number;
+  moq: number;
+  leadTimeHours: number;
+  availabilityStatus: InventoryStatus;
+  lastConfirmedAt: string;
+  confirmedBy: string;
+}
+
+function buildInitialDemoProcurementState(): {
+  rfqs: RfqRecord[];
+  quotations: QuotationRecord[];
+  orders: ProcurementOrder[];
+  inventoryConfirmations: DemoConfirmedInventoryOverride[];
+} {
+  const now = Date.now();
+  const iso = (offsetMs: number) => new Date(now + offsetMs).toISOString();
+  const rfqId = 'rfq-demo-kol-6205';
+  const rfqNumber = 'RFQ-DEMO-KOL-2026-01';
+
+  const rfqs: RfqRecord[] = [
+    {
+      id: rfqId,
+      rfqNumber,
+      buyerUid: 'demo-industrial_buyer',
+      buyerName: 'Rajesh Deshmukh (Demo Buyer)',
+      buyerOrg: 'Sahyadri Foundry & Forgings (Demo Sandbox)',
+      partId: 'part-brg-6205-2rs',
+      partSku: 'INDQ-BRG-6205-2RS',
+      partName: 'Deep Groove Ball Bearing 6205-2RSH (25×52×15 mm, 2RS rubber seal)',
+      category: 'Bearings',
+      quantity: 4,
+      urgency: 'breakdown_critical',
+      targetDistrict: 'Kolhapur',
+      targetIndustrialArea: 'Shiroli MIDC',
+      targetSupplierIds: ['sup-demo-kolhapur-01', 'sup-demo-sangli-01'],
+      technicalNotes:
+        'LineDown Scenario: Shot-blasting conveyor drive motor bearing seized. Verify 2RS rubber seal (not ZZ shield) and C3 clearance before dispatch.',
+      status: 'quoted',
+      createdAt: iso(-55 * 60_000),
+      updatedAt: iso(-12 * 60_000),
+      isDemo: true,
+      auditTrail: [
+        { at: iso(-55 * 60_000), actor: 'Rajesh Deshmukh (Demo Buyer)', event: 'RFQ submitted for critical breakdown (4 pcs 6205-2RSH).' },
+        { at: iso(-30 * 60_000), actor: 'Shiroli Bearing & Transmission [DEMO]', event: 'Submitted confirmed-stock quotation QTE-DEMO-KOL-01.' },
+        { at: iso(-12 * 60_000), actor: 'Kupwad Industrial Spares [DEMO]', event: 'Submitted alternative quotation QTE-DEMO-KOL-02 (stale stock warning).' },
+      ],
+    },
+  ];
+
+  const quotations: QuotationRecord[] = [
+    {
+      id: 'qte-demo-kol-01',
+      rfqId,
+      rfqNumber,
+      partId: 'part-brg-6205-2rs',
+      partSku: 'INDQ-BRG-6205-2RS',
+      partName: 'Deep Groove Ball Bearing 6205-2RSH',
+      buyerUid: 'demo-industrial_buyer',
+      supplierUid: 'demo-supplier',
+      supplierId: 'sup-demo-kolhapur-01',
+      supplierName: 'Shiroli Bearing & Transmission [DEMO Supplier]',
+      unitPriceInr: 365,
+      quantity: 4,
+      confirmedQuantity: 12,
+      totalPriceInr: 1460,
+      leadTimeHours: 2,
+      availabilityStatus: 'in_stock',
+      availabilityConfirmation: 'full_stock',
+      availabilityConfirmedAt: iso(-30 * 60_000),
+      validUntil: iso(24 * 3_600_000),
+      notes: 'DEMO QUOTE: Confirmed 12 pcs sealed SKF 6205-2RSH ready for gate-pass pickup at Shiroli MIDC (~4.2 km).',
+      status: 'submitted',
+      createdAt: iso(-30 * 60_000),
+      updatedAt: iso(-30 * 60_000),
+      isDemo: true,
+      auditTrail: [
+        { at: iso(-30 * 60_000), actor: 'Shiroli Bearing & Transmission [DEMO]', event: 'Confirmed 12 pcs in stock and submitted quote.' },
+      ],
+    },
+    {
+      id: 'qte-demo-kol-02',
+      rfqId,
+      rfqNumber,
+      partId: 'part-brg-6205-2rs',
+      partSku: 'INDQ-BRG-6205-2RS',
+      partName: 'Deep Groove Ball Bearing 6205-2RSH',
+      buyerUid: 'demo-industrial_buyer',
+      supplierUid: 'demo-manufacturer',
+      supplierId: 'sup-demo-sangli-01',
+      supplierName: 'Kupwad Industrial Spares [DEMO Supplier]',
+      unitPriceInr: 340,
+      quantity: 4,
+      confirmedQuantity: 6,
+      totalPriceInr: 1360,
+      leadTimeHours: 9,
+      availabilityStatus: 'low_stock',
+      availabilityConfirmation: 'partial_stock',
+      availabilityConfirmedAt: iso(-20 * 86_400_000),
+      validUntil: iso(24 * 3_600_000),
+      notes: 'DEMO QUOTE: Lower unit price (₹340) from Kupwad MIDC (~48 km), but stock confirmation is 20 days old and transit adds 7 hrs downtime.',
+      status: 'submitted',
+      createdAt: iso(-12 * 60_000),
+      updatedAt: iso(-12 * 60_000),
+      isDemo: true,
+      auditTrail: [
+        { at: iso(-12 * 60_000), actor: 'Kupwad Industrial Spares [DEMO]', event: 'Submitted quote with stale inventory timestamp.' },
+      ],
+    },
+    {
+      id: 'qte-demo-kol-exp',
+      rfqId,
+      rfqNumber,
+      partId: 'part-brg-6205-2rs',
+      partSku: 'INDQ-BRG-6205-2RS',
+      partName: 'Deep Groove Ball Bearing 6205-2RSH',
+      buyerUid: 'demo-industrial_buyer',
+      supplierUid: 'demo-repair_shop',
+      supplierId: 'sup-demo-satara-01',
+      supplierName: 'Satara Machine Spares [DEMO — Expired Quote]',
+      unitPriceInr: 315,
+      quantity: 4,
+      confirmedQuantity: 4,
+      totalPriceInr: 1260,
+      leadTimeHours: 14,
+      availabilityStatus: 'on_request',
+      availabilityConfirmation: 'source_to_order',
+      availabilityConfirmedAt: iso(-72 * 3_600_000),
+      validUntil: iso(-6 * 3_600_000),
+      notes: 'DEMO EXPIRED QUOTE: Validity window closed 6 hours ago. System blocks acceptance.',
+      status: 'submitted',
+      createdAt: iso(-72 * 3_600_000),
+      updatedAt: iso(-72 * 3_600_000),
+      isDemo: true,
+    },
+  ];
+
+  const orders: ProcurementOrder[] = [];
+  const inventoryConfirmations: DemoConfirmedInventoryOverride[] = [
+    {
+      inventoryId: 'inv-demo-kol-confirmed-6205',
+      partId: 'part-brg-6205-2rs',
+      supplierId: 'sup-demo-kolhapur-01',
+      supplierName: 'Shiroli Bearing & Transmission [DEMO Supplier]',
+      quantity: 12,
+      unitPriceInr: 365,
+      moq: 1,
+      leadTimeHours: 2,
+      availabilityStatus: 'in_stock',
+      lastConfirmedAt: iso(-30 * 60_000),
+      confirmedBy: 'demo.supplier.stockist',
+    },
+  ];
+
+  return { rfqs, quotations, orders, inventoryConfirmations };
+}
+
 // File-backed persistent production store + strictly isolated demo sandbox store
 const persistentState = loadPersistentRuntimeState(INITIAL_DEMO_EXPRESS_HOLDS);
 let demoSandboxState = {
   expressHolds: [...INITIAL_DEMO_EXPRESS_HOLDS],
   networkPosts: buildInitialNetworkPosts(),
   organizations: [] as OrganizationProfile[],
+  procurement: buildInitialDemoProcurementState(),
 };
 
 function getHoldStore(isDemo: boolean): ExpressHoldRecord[] {
@@ -1991,8 +2420,9 @@ const PatchExpressHoldSchema = z.object({
 });
 
 // Zero OTP exposure: GET /api/express-holds always redacts pickupOtp and private contacts
-app.get('/api/express-holds', (req, res) => {
-  const isDemo = String(req.headers['x-indiq-demo-session'] || '').toLowerCase() === 'true';
+app.get('/api/express-holds', async (req, res) => {
+  const caller = await resolveOptionalAuth(req);
+  const isDemo = caller.isDemoSession;
   const district = String(req.query.district || '').trim();
   const source = getHoldStore(isDemo);
   const list = district
@@ -2176,8 +2606,9 @@ function setNetworkPosts(isDemo: boolean, next: NetworkPost[]) {
   }
 }
 
-app.get('/api/network/posts', (req, res) => {
-  const isDemo = String(req.headers['x-indiq-demo-session'] || '').toLowerCase() === 'true';
+app.get('/api/network/posts', async (req, res) => {
+  const caller = await resolveOptionalAuth(req);
+  const isDemo = caller.isDemoSession;
   const district = String(req.query.district || '').trim();
   const postType = String(req.query.postType || '').trim();
   const category = String(req.query.category || '').trim();
@@ -2431,12 +2862,20 @@ function setOrganizations(isDemo: boolean, next: OrganizationProfile[]) {
   }
 }
 
-app.get('/api/organizations', (req, res) => {
-  const isDemo = String(req.headers['x-indiq-demo-session'] || '').toLowerCase() === 'true';
+app.get('/api/organizations', async (req, res) => {
+  const caller = await resolveOptionalAuth(req);
+  const isDemo = caller.isDemoSession;
   const district = String(req.query.district || '').trim();
-  const list = getOrganizations(isDemo).filter((o) =>
-    district && district !== 'All' ? o.district.toLowerCase() === district.toLowerCase() : true
-  );
+  const list = getOrganizations(isDemo)
+    .filter((o) =>
+      district && district !== 'All' ? o.district.toLowerCase() === district.toLowerCase() : true
+    )
+    .map((o) =>
+      sanitizeOrganizationForPublic(o, {
+        viewerUid: caller.uid,
+        isAdmin: caller.isAdmin || caller.demoSession?.roleId === 'platform_admin_sandbox',
+      })
+    );
   res.json({ organizations: list, demoSandbox: isDemo });
 });
 
@@ -2491,39 +2930,43 @@ app.post('/api/organizations', requireVerifiedUserOrDemo, (req, res) => {
   res.status(201).json({ organization: org, demoSandbox: isDemo });
 });
 
-const handleVerifyOrganization: express.RequestHandler = (req, res, next) => {
-  const isDemo = String(req.headers['x-indiq-demo-session'] || '').toLowerCase() === 'true';
-  const demoRole = String(req.headers['x-indiq-demo-role'] || '').trim();
+const handleVerifyOrganization: express.RequestHandler = (req, res) => {
+  void requireVerifiedUserOrDemo(req, res, () => {
+    const isDemo = Boolean(res.locals.isDemoSession);
+    if (isDemo) {
+      const demo = res.locals.demoSession as VerifiedDemoSession | null;
+      if (!demo || !hasDemoPermission(demo, 'verify_demo_org')) {
+        res.status(403).json({
+          error: 'Only Platform Admin Sandbox role can verify organizations in Demo Sandbox.',
+        });
+        return;
+      }
+      const parsed = VerifyOrganizationSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Invalid verification decision.' });
+        return;
+      }
+      const orgId = String(req.params.orgId || '').trim();
+      const idx = demoSandboxState.organizations.findIndex((o) => o.id === orgId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Demo organization record not found.' });
+        return;
+      }
+      demoSandboxState.organizations[idx] = {
+        ...demoSandboxState.organizations[idx],
+        verificationStatus: parsed.data.verificationStatus,
+        updatedAt: new Date().toISOString(),
+      };
+      res.json({ organization: demoSandboxState.organizations[idx], demoSandbox: true });
+      return;
+    }
 
-  if (isDemo) {
-    if (demoRole !== 'platform_admin_sandbox') {
-      res.status(403).json({
-        error: 'Only Platform Admin Sandbox role can verify organizations in Demo Sandbox.',
-      });
+    // Production path: strictly requires verified Firebase Platform Admin token
+    const authUser = res.locals.authUser as { email: string; emailVerified: boolean };
+    if (!authUser.emailVerified || authUser.email !== BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
+      res.status(403).json({ error: 'Admin privileges required for platform governance actions.' });
       return;
     }
-    const parsed = VerifyOrganizationSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid verification decision.' });
-      return;
-    }
-    const orgId = String(req.params.orgId || '').trim();
-    const idx = demoSandboxState.organizations.findIndex((o) => o.id === orgId);
-    if (idx === -1) {
-      res.status(404).json({ error: 'Demo organization record not found.' });
-      return;
-    }
-    demoSandboxState.organizations[idx] = {
-      ...demoSandboxState.organizations[idx],
-      verificationStatus: parsed.data.verificationStatus,
-      updatedAt: new Date().toISOString(),
-    };
-    res.json({ organization: demoSandboxState.organizations[idx], demoSandbox: true });
-    return;
-  }
-
-  // Production path: strictly requires verified Firebase Platform Admin token
-  void requireAdminAuth(req, res, () => {
     const parsed = VerifyOrganizationSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid verification decision.' });
@@ -2548,17 +2991,477 @@ const handleVerifyOrganization: express.RequestHandler = (req, res, next) => {
 app.post('/api/organizations/:orgId/verify', handleVerifyOrganization);
 app.patch('/api/organizations/:orgId/verify', handleVerifyOrganization);
 
+// ==================== LINEDOWN INTELLIGENCE IDENTIFICATION API ====================
+
+const LineDownIdentifySchema = z.object({
+  inputText: z.string().max(16_000).optional().default(''),
+  pdfBase64: z.string().max(6_500_000).optional(),
+  imageBase64: z.string().max(6_500_000).optional(),
+  imageMimeType: z.enum(['image/jpeg', 'image/png', 'image/webp']).optional(),
+  district: z.string().max(80).optional(),
+});
+
+app.post('/api/linedown/identify', parserRateLimit, async (req, res) => {
+  const parsed = LineDownIdentifySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid LineDown identification payload.', details: parsed.error.flatten() });
+    return;
+  }
+
+  const { inputText, pdfBase64, imageBase64, imageMimeType, district } = parsed.data;
+  let combinedText = inputText.trim();
+  let sourceType: 'text' | 'pdf' | 'image' = 'text';
+  const serverNotes: string[] = [];
+
+  if (pdfBase64) {
+    const cleanPdf = pdfBase64.replace(/^data:application\/pdf;base64,/i, '').trim();
+    const pdfBuf = Buffer.from(cleanPdf, 'base64');
+    if (pdfBuf.byteLength > 4.5 * 1024 * 1024) {
+      res.status(413).json({ error: 'PDF drawing exceeds 4.5 MB limit.' });
+      return;
+    }
+    const isPdfMagic = pdfBuf.subarray(0, 5).toString('ascii') === '%PDF-';
+    if (!isPdfMagic) {
+      res.status(400).json({ error: 'Uploaded file does not have a valid PDF header.' });
+      return;
+    }
+    sourceType = 'pdf';
+    try {
+      const pdfParsed = await extractText(new Uint8Array(pdfBuf));
+      const extractedStr = Array.isArray(pdfParsed.text) ? pdfParsed.text.join('\n') : String(pdfParsed.text || '');
+      if (extractedStr.trim()) {
+        combinedText = `${combinedText}\n${extractedStr}`.trim();
+        serverNotes.push(`Extracted ${extractedStr.trim().length} characters from uploaded PDF drawing locally.`);
+      } else {
+        serverNotes.push('PDF contained little selectable text (likely a scanned drawing).');
+      }
+    } catch {
+      serverNotes.push('Local PDF text extraction could not read embedded streams.');
+    }
+  }
+
+  if (imageBase64) {
+    const cleanImg = imageBase64.replace(/^data:image\/[a-z+]+;base64,/i, '').trim();
+    const imgBuf = Buffer.from(cleanImg, 'base64');
+    if (imgBuf.byteLength > 4.5 * 1024 * 1024) {
+      res.status(413).json({ error: 'Component image exceeds 4.5 MB limit.' });
+      return;
+    }
+    if (!isValidImageMagicBytes(imgBuf, imageMimeType)) {
+      res.status(400).json({ error: 'Uploaded image content does not match a valid JPEG, PNG, or WEBP file header.' });
+      return;
+    }
+    sourceType = 'image';
+
+    if (ai) {
+      try {
+        const ocrRes = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: {
+            parts: [
+              { inlineData: { mimeType: imageMimeType ?? 'image/jpeg', data: cleanImg } },
+              {
+                text: `Extract ONLY clearly visible technical markings from this industrial spare part nameplate or photo (manufacturer, part number/MPN, bearing code, voltage, kW, bar, DN size, dimensions in mm, seal type, clearance). Return plain concise text lines. NEVER invent or guess values that are unreadable.`,
+              },
+            ],
+          },
+        });
+        const ocrText = (ocrRes.text ?? '').trim();
+        if (ocrText) {
+          combinedText = `${combinedText}\n${ocrText}`.trim();
+          serverNotes.push('Extracted legible markings from uploaded image via server-side multimodal inspection.');
+        }
+      } catch {
+        serverNotes.push('Image inspection failed; proceed by entering visible nameplate text manually.');
+      }
+    } else if (!combinedText) {
+      serverNotes.push('Image validated (JPEG/PNG/WEBP). Server-side AI key is not configured for OCR; enter visible markings or part number to continue.');
+    }
+  }
+
+  if (!combinedText && sourceType === 'text') {
+    res.status(400).json({ error: 'Provide a part number, description, PDF drawing, or component photo.' });
+    return;
+  }
+
+  const profile: ExtractedSpecProfile = extractSpecsDeterministically(combinedText || 'Unlabeled component upload', sourceType);
+  if (serverNotes.length > 0) {
+    profile.warnings = [...serverNotes, ...profile.warnings];
+  }
+  if (district && !profile.detectedLocation) {
+    profile.detectedLocation = district;
+  }
+
+  res.json({
+    profile,
+    sourceType,
+    aiConfigured: Boolean(ai),
+  });
+});
+
+// ==================== ISOLATED DEMO PROCUREMENT END-TO-END API ====================
+
+const CreateDemoRfqSchema = z.object({
+  partId: z.string().min(2).max(128),
+  partSku: z.string().min(2).max(80),
+  partName: z.string().min(2).max(200),
+  category: z.string().min(2).max(80),
+  quantity: z.number().int().min(1).max(10_000),
+  urgency: z.enum(['standard', 'urgent_24h', 'breakdown_critical']).default('breakdown_critical'),
+  targetDistrict: z.string().min(2).max(80),
+  targetIndustrialArea: z.string().max(160).default(''),
+  targetSupplierIds: z.array(z.string().max(128)).max(12).default([]),
+  technicalNotes: z.string().max(1200).default(''),
+});
+
+const SubmitDemoQuoteSchema = z.object({
+  rfqId: z.string().min(2).max(128),
+  supplierId: z.string().min(2).max(128),
+  supplierName: z.string().min(2).max(200),
+  unitPriceInr: z.number().positive().max(50_000_000),
+  quantity: z.number().int().min(1).max(10_000),
+  confirmedQuantity: z.number().int().min(0).max(10_000).optional(),
+  leadTimeHours: z.number().min(0.5).max(720),
+  availabilityStatus: z.enum(['in_stock', 'low_stock', 'out_of_stock', 'on_request', 'availability_unknown']).default('in_stock'),
+  availabilityConfirmation: z.enum(['full_stock', 'partial_stock', 'source_to_order', 'unavailable']).default('full_stock'),
+  validHours: z.number().min(1).max(720).default(24),
+  notes: z.string().max(600).default(''),
+});
+
+const OrderTransitionSchema = z.object({
+  status: z.enum(['confirmed', 'dispatched', 'in_transit', 'delivered']),
+});
+
+const ConfirmInventorySchema = z.object({
+  inventoryId: z.string().max(128).optional(),
+  partId: z.string().min(2).max(128),
+  supplierId: z.string().min(2).max(128),
+  supplierName: z.string().min(2).max(200),
+  quantity: z.number().int().min(0).max(100_000),
+  unitPriceInr: z.number().min(0).max(50_000_000),
+  moq: z.number().int().min(1).max(10_000).default(1),
+  leadTimeHours: z.number().min(0.5).max(720).default(4),
+  availabilityStatus: z.enum(['in_stock', 'low_stock', 'out_of_stock', 'on_request']).default('in_stock'),
+});
+
+const ALLOWED_ORDER_TRANSITIONS: Record<ProcurementOrder['status'], ProcurementOrder['status'][]> = {
+  confirmed: ['dispatched'],
+  dispatched: ['in_transit'],
+  in_transit: ['delivered'],
+  delivered: [],
+};
+
+app.get('/api/procurement/state', requireDemoPermission('read_sandbox'), (_req, res) => {
+  res.json({
+    rfqs: demoSandboxState.procurement.rfqs,
+    quotations: demoSandboxState.procurement.quotations,
+    orders: demoSandboxState.procurement.orders,
+    inventoryConfirmations: demoSandboxState.procurement.inventoryConfirmations,
+    demoSandbox: true,
+    scenario: 'Kolhapur Shiroli MIDC — Critical 6205-2RSH Bearing Failure',
+  });
+});
+
+app.post('/api/procurement/rfqs', requireDemoPermission('create_rfq'), (req, res) => {
+  const parsed = CreateDemoRfqSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid RFQ payload.', details: parsed.error.flatten() });
+    return;
+  }
+  const d = parsed.data;
+  const authUser = res.locals.authUser as { uid: string; email: string };
+  const demo = res.locals.demoSession as VerifiedDemoSession | null;
+  const now = new Date().toISOString();
+  const suffix = String(crypto.randomInt(100, 999));
+  const rfq: RfqRecord = {
+    id: `rfq-demo-${Date.now()}-${suffix}`,
+    rfqNumber: `RFQ-DEMO-${d.targetDistrict.slice(0, 3).toUpperCase()}-${suffix}`,
+    buyerUid: authUser.uid,
+    buyerName: demo?.displayName || authUser.email,
+    buyerOrg: demo?.organizationName || 'Demo Buyer Organization',
+    partId: d.partId,
+    partSku: d.partSku,
+    partName: d.partName,
+    category: (normalizeCategoryValue(d.category) ?? 'Bearings') as PartCategory,
+    quantity: d.quantity,
+    urgency: d.urgency,
+    targetDistrict: d.targetDistrict,
+    targetIndustrialArea: d.targetIndustrialArea || `${d.targetDistrict} MIDC`,
+    targetSupplierIds: d.targetSupplierIds,
+    technicalNotes: d.technicalNotes,
+    status: 'submitted',
+    createdAt: now,
+    updatedAt: now,
+    isDemo: true,
+    auditTrail: [{ at: now, actor: demo?.displayName || authUser.email, event: 'Created emergency RFQ in demo sandbox.' }],
+  };
+  demoSandboxState.procurement.rfqs = [rfq, ...demoSandboxState.procurement.rfqs].slice(0, 50);
+  res.status(201).json({ rfq, demoSandbox: true });
+});
+
+app.post('/api/procurement/quotations', requireDemoPermission('submit_quote'), (req, res) => {
+  const parsed = SubmitDemoQuoteSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid quotation payload.', details: parsed.error.flatten() });
+    return;
+  }
+  const d = parsed.data;
+  const rfqIdx = demoSandboxState.procurement.rfqs.findIndex((r) => r.id === d.rfqId);
+  if (rfqIdx === -1) {
+    res.status(404).json({ error: 'RFQ not found in sandbox workspace.' });
+    return;
+  }
+  const rfq = demoSandboxState.procurement.rfqs[rfqIdx];
+  if (['accepted', 'fulfilled', 'cancelled'].includes(rfq.status)) {
+    res.status(409).json({ error: `Cannot submit quotation for RFQ in "${rfq.status}" state.` });
+    return;
+  }
+  const authUser = res.locals.authUser as { uid: string; email: string };
+  const demo = res.locals.demoSession as VerifiedDemoSession | null;
+  const now = new Date();
+  const validUntil = new Date(now.getTime() + d.validHours * 3_600_000).toISOString();
+  const totalPriceInr = Math.round(d.unitPriceInr * d.quantity);
+  const quote: QuotationRecord = {
+    id: `qte-demo-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    rfqId: rfq.id,
+    rfqNumber: rfq.rfqNumber,
+    partId: rfq.partId,
+    partSku: rfq.partSku,
+    partName: rfq.partName,
+    buyerUid: rfq.buyerUid,
+    supplierUid: authUser.uid,
+    supplierId: d.supplierId,
+    supplierName: d.supplierName,
+    unitPriceInr: Math.round(d.unitPriceInr),
+    quantity: d.quantity,
+    confirmedQuantity: d.confirmedQuantity ?? d.quantity,
+    totalPriceInr,
+    leadTimeHours: d.leadTimeHours,
+    availabilityStatus: d.availabilityStatus as InventoryStatus,
+    availabilityConfirmation: d.availabilityConfirmation as SupplierAvailabilityConfirmation,
+    availabilityConfirmedAt: now.toISOString(),
+    validUntil,
+    notes: d.notes || 'DEMO QUOTE — sandbox quotation.',
+    status: 'submitted',
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+    isDemo: true,
+    auditTrail: [{ at: now.toISOString(), actor: demo?.displayName || d.supplierName, event: `Submitted quotation ₹${totalPriceInr.toLocaleString('en-IN')} (${d.leadTimeHours}h lead time).` }],
+  };
+  demoSandboxState.procurement.quotations = [quote, ...demoSandboxState.procurement.quotations].slice(0, 100);
+  demoSandboxState.procurement.rfqs[rfqIdx] = {
+    ...rfq,
+    status: 'quoted',
+    updatedAt: now.toISOString(),
+    auditTrail: [...(rfq.auditTrail ?? []), { at: now.toISOString(), actor: d.supplierName, event: `Quotation ${quote.id} submitted.` }],
+  };
+  res.status(201).json({ quotation: quote, rfq: demoSandboxState.procurement.rfqs[rfqIdx], demoSandbox: true });
+});
+
+app.post('/api/procurement/quotations/:quoteId/accept', requireDemoPermission('accept_quote'), (req, res) => {
+  const quoteId = String(req.params.quoteId || '').trim();
+  const qIdx = demoSandboxState.procurement.quotations.findIndex((q) => q.id === quoteId);
+  if (qIdx === -1) {
+    res.status(404).json({ error: 'Quotation not found in sandbox workspace.' });
+    return;
+  }
+  const quote = demoSandboxState.procurement.quotations[qIdx];
+  if (quote.status !== 'submitted') {
+    res.status(409).json({ error: `Quotation is already "${quote.status}".` });
+    return;
+  }
+  if (Date.parse(quote.validUntil) <= Date.now()) {
+    res.status(409).json({ error: 'Cannot accept an expired quotation. Request a refreshed quote with confirmed stock.' });
+    return;
+  }
+  const rfqIdx = demoSandboxState.procurement.rfqs.findIndex((r) => r.id === quote.rfqId);
+  if (rfqIdx === -1) {
+    res.status(404).json({ error: 'Linked RFQ not found.' });
+    return;
+  }
+  const rfq = demoSandboxState.procurement.rfqs[rfqIdx];
+  const demo = res.locals.demoSession as VerifiedDemoSession | null;
+  const authUser = res.locals.authUser as { uid: string; email: string };
+  const actor = demo?.displayName || authUser.email;
+  const now = new Date();
+  const nowIso = now.toISOString();
+
+  // Accept selected quote and mark competing open quotes on same RFQ rejected
+  demoSandboxState.procurement.quotations = demoSandboxState.procurement.quotations.map((q) => {
+    if (q.rfqId !== quote.rfqId) return q;
+    if (q.id === quote.id) {
+      return {
+        ...q,
+        status: 'accepted',
+        updatedAt: nowIso,
+        auditTrail: [...(q.auditTrail ?? []), { at: nowIso, actor, event: 'Quotation accepted and converted to confirmed order.' }],
+      };
+    }
+    if (q.status === 'submitted') {
+      return {
+        ...q,
+        status: 'rejected',
+        updatedAt: nowIso,
+        auditTrail: [...(q.auditTrail ?? []), { at: nowIso, actor, event: `Auto-closed after competing quote ${quote.id} was accepted.` }],
+      };
+    }
+    return q;
+  });
+
+  demoSandboxState.procurement.rfqs[rfqIdx] = {
+    ...rfq,
+    status: 'accepted',
+    updatedAt: nowIso,
+    auditTrail: [...(rfq.auditTrail ?? []), { at: nowIso, actor, event: `Accepted quotation ${quote.id} from ${quote.supplierName}.` }],
+  };
+
+  const order: ProcurementOrder = {
+    id: `ord-demo-${Date.now()}-${crypto.randomInt(100, 999)}`,
+    orderNumber: `PO-DEMO-${now.getUTCFullYear()}-${crypto.randomInt(1000, 9999)}`,
+    rfqId: rfq.id,
+    quotationId: quote.id,
+    buyerUid: rfq.buyerUid,
+    buyerOrg: rfq.buyerOrg,
+    supplierUid: quote.supplierUid,
+    supplierName: quote.supplierName,
+    partId: quote.partId || rfq.partId,
+    partName: quote.partName,
+    partSku: quote.partSku || rfq.partSku,
+    quantity: quote.quantity,
+    totalPriceInr: quote.totalPriceInr,
+    deliveryDistrict: rfq.targetDistrict,
+    status: 'confirmed',
+    expectedDeliveryDate: new Date(now.getTime() + Math.max(1, quote.leadTimeHours) * 3_600_000).toISOString(),
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    isDemo: true,
+    auditTrail: [{ at: nowIso, actor, event: `Order confirmed against ${quote.id} (${quote.supplierName}).` }],
+  };
+  demoSandboxState.procurement.orders = [order, ...demoSandboxState.procurement.orders].slice(0, 50);
+
+  res.status(201).json({
+    order,
+    rfq: demoSandboxState.procurement.rfqs[rfqIdx],
+    quotation: demoSandboxState.procurement.quotations[qIdx],
+    demoSandbox: true,
+  });
+});
+
+app.post('/api/procurement/quotations/:quoteId/reject', requireDemoPermission('accept_quote'), (req, res) => {
+  const quoteId = String(req.params.quoteId || '').trim();
+  const qIdx = demoSandboxState.procurement.quotations.findIndex((q) => q.id === quoteId);
+  if (qIdx === -1) {
+    res.status(404).json({ error: 'Quotation not found.' });
+    return;
+  }
+  const quote = demoSandboxState.procurement.quotations[qIdx];
+  if (quote.status !== 'submitted') {
+    res.status(409).json({ error: `Quotation is already "${quote.status}".` });
+    return;
+  }
+  const nowIso = new Date().toISOString();
+  const demo = res.locals.demoSession as VerifiedDemoSession | null;
+  const updated: QuotationRecord = {
+    ...quote,
+    status: 'rejected',
+    updatedAt: nowIso,
+    auditTrail: [...(quote.auditTrail ?? []), { at: nowIso, actor: demo?.displayName || 'Buyer', event: 'Quotation declined.' }],
+  };
+  demoSandboxState.procurement.quotations[qIdx] = updated;
+  res.json({ quotation: updated, demoSandbox: true });
+});
+
+app.patch('/api/procurement/orders/:orderId/status', requireDemoPermission('manage_order'), (req, res) => {
+  const parsed = OrderTransitionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid order status.' });
+    return;
+  }
+  const orderId = String(req.params.orderId || '').trim();
+  const idx = demoSandboxState.procurement.orders.findIndex((o) => o.id === orderId);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Order not found in sandbox.' });
+    return;
+  }
+  const existing = demoSandboxState.procurement.orders[idx];
+  const allowed = ALLOWED_ORDER_TRANSITIONS[existing.status] ?? [];
+  if (!allowed.includes(parsed.data.status)) {
+    res.status(409).json({ error: `Invalid order transition from "${existing.status}" to "${parsed.data.status}".` });
+    return;
+  }
+  const nowIso = new Date().toISOString();
+  const demo = res.locals.demoSession as VerifiedDemoSession | null;
+  const actor = demo?.displayName || 'Operations';
+  const nextTrail: ProcurementAuditEvent[] = [
+    ...(existing.auditTrail ?? []),
+    { at: nowIso, actor, event: `Order status advanced to ${parsed.data.status}.` },
+  ];
+  demoSandboxState.procurement.orders[idx] = {
+    ...existing,
+    status: parsed.data.status,
+    updatedAt: nowIso,
+    auditTrail: nextTrail,
+  };
+  if (parsed.data.status === 'delivered') {
+    const rIdx = demoSandboxState.procurement.rfqs.findIndex((r) => r.id === existing.rfqId);
+    if (rIdx !== -1) {
+      demoSandboxState.procurement.rfqs[rIdx] = {
+        ...demoSandboxState.procurement.rfqs[rIdx],
+        status: 'fulfilled',
+        updatedAt: nowIso,
+      };
+    }
+  }
+  res.json({ order: demoSandboxState.procurement.orders[idx], demoSandbox: true });
+});
+
+app.post('/api/procurement/inventory/confirm', requireDemoPermission('confirm_inventory'), (req, res) => {
+  const parsed = ConfirmInventorySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid stock confirmation payload.', details: parsed.error.flatten() });
+    return;
+  }
+  const d = parsed.data;
+  const demo = res.locals.demoSession as VerifiedDemoSession | null;
+  const nowIso = new Date().toISOString();
+  const record: DemoConfirmedInventoryOverride = {
+    inventoryId: d.inventoryId || `inv-demo-conf-${d.supplierId}-${d.partId}`,
+    partId: d.partId,
+    supplierId: d.supplierId,
+    supplierName: d.supplierName,
+    quantity: d.quantity,
+    unitPriceInr: Math.round(d.unitPriceInr),
+    moq: d.moq,
+    leadTimeHours: d.leadTimeHours,
+    availabilityStatus: d.quantity === 0 ? 'out_of_stock' : d.availabilityStatus,
+    lastConfirmedAt: nowIso,
+    confirmedBy: demo?.username || 'demo.supplier',
+  };
+  const existingIdx = demoSandboxState.procurement.inventoryConfirmations.findIndex(
+    (c) => c.partId === record.partId && c.supplierId === record.supplierId
+  );
+  if (existingIdx !== -1) {
+    demoSandboxState.procurement.inventoryConfirmations[existingIdx] = record;
+  } else {
+    demoSandboxState.procurement.inventoryConfirmations = [
+      record,
+      ...demoSandboxState.procurement.inventoryConfirmations,
+    ].slice(0, 100);
+  }
+  res.status(201).json({ confirmation: record, demoSandbox: true });
+});
+
 // Reset isolated Demo Sandbox only — NEVER affects persistent production state
-app.post('/api/demo/reset', (req, res) => {
-  const isDemo = String(req.headers['x-indiq-demo-session'] || '').toLowerCase() === 'true';
-  if (!isDemo) {
-    res.status(403).json({ error: 'Demo reset is only permitted inside an active Demo Session.' });
+app.post('/api/demo/reset', requireDemoPermission('reset_sandbox'), (_req, res) => {
+  if (!res.locals.isDemoSession) {
+    res.status(403).json({ error: 'Demo reset is only permitted inside a server-signed Demo Session.' });
     return;
   }
   demoSandboxState = {
     expressHolds: [...INITIAL_DEMO_EXPRESS_HOLDS],
     networkPosts: buildInitialNetworkPosts(),
     organizations: [],
+    procurement: buildInitialDemoProcurementState(),
   };
   res.json({ reset: true, timestamp: new Date().toISOString() });
 });

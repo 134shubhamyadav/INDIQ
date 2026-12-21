@@ -1,8 +1,10 @@
 import { INITIAL_CATALOG_PARTS } from '../data/catalogParts';
 import { INITIAL_DEMO_INVENTORY, INITIAL_DEMO_SUPPLIERS } from '../data/demoSuppliersAndInventory';
 import { haversineDistanceKm, MAHARASHTRA_INDUSTRIAL_AREAS } from '../data/maharashtraAreas';
+import { classifyInventoryTier } from './dataProvenance';
 import type {
   CatalogPart,
+  CompatibilityClassification,
   CompatibilityConfidence,
   InventoryRecord,
   InventoryStatus,
@@ -40,7 +42,6 @@ const SYNONYM_MAP: Record<string, string[]> = {
 };
 
 const LOCATION_ALIASES: Array<{ keywords: string[]; label: string; lat: number; lng: number }> = [
-  // Specific sub-corridors checked BEFORE broad district names so "Nagdevi Mumbai" matches South Mumbai precisely
   { keywords: ['lohar chawl', 'kalbadevi'], label: 'Lohar Chawl & Kalbadevi (South Mumbai)', lat: 18.9475, lng: 72.8331 },
   { keywords: ['nagdevi', 'masjid bunder', 'south mumbai'], label: 'Nagdevi Street Industrial Hub (South Mumbai)', lat: 18.9522, lng: 72.8364 },
   { keywords: ['mazgaon', 'byculla', 'dockyard'], label: 'Mazgaon & Byculla Heavy Engg Belt (Mumbai)', lat: 18.969, lng: 72.8428 },
@@ -95,7 +96,7 @@ const CATEGORY_HINTS: Array<{ category: PartCategory; terms: string[] }> = [
   { category: 'Industrial Valves', terms: ['gate valve', 'ball valve', 'butterfly', 'globe valve', 'check valve', 'nrv', 'actuator', 'flange gasket', 'spiral wound', 'needle valve', 'dn150', 'dn200'] },
   { category: 'Material Handling', terms: ['idler', 'troughing', 'return roller', 'conveyor', 'scraper chain', 'drag chain', 'crusher hammer', 'clinker'] },
   { category: 'Boiler & Steam Spares', terms: ['boiler', 'baghouse', 'pulse valve', 'pulse-jet', 'diaphragm kit', 'steam trap', 'safety relief', 'sight glass', 'oil separator', 'ibr'] },
-  { category: 'Bearings', terms: ['bearing', '6205', '6206', '6305', '6308', '6004', '22210', '30206', 'nu207', 'ucp', 'pillow block', 'roller'] },
+  { category: 'Bearings', terms: ['bearing', '6004', '6005', '6203', '6204', '6205', '6206', '6207', '6208', '6304', '6305', '6306', '6308', '22210', '30206', 'nu207', 'ucp', 'pillow block', 'roller'] },
   { category: 'Motors', terms: ['motor', 'ie3', 'ie2', 'induction', 'tefc', 'servo', 'brake motor', '1440 rpm', '2900 rpm'] },
   { category: 'Pumps', terms: ['pump', 'centrifugal', 'gear pump', 'vane pump', 'multistage', 'aodd', 'diaphragm', 'coolant pump', 'mechanical seal'] },
   { category: 'Gearboxes', terms: ['gearbox', 'reducer', 'nmrv', 'worm', 'helical', 'planetary', 'bevel'] },
@@ -124,29 +125,14 @@ export function computeStockFreshness(
   quantity?: number
 ): StockFreshnessInfo {
   if (status === 'out_of_stock' || (typeof quantity === 'number' && quantity <= 0)) {
-    return {
-      state: 'out_of_stock',
-      label: 'Out of stock',
-      ageDays: null,
-      rankPenalty: 4,
-    };
+    return { state: 'out_of_stock', label: 'Out of stock', ageDays: null, rankPenalty: 4 };
   }
   if (status === 'availability_unknown' || !isoDate) {
-    return {
-      state: 'unknown',
-      label: 'Availability unverified',
-      ageDays: null,
-      rankPenalty: 2,
-    };
+    return { state: 'unknown', label: 'Availability unverified', ageDays: null, rankPenalty: 2 };
   }
   const then = new Date(isoDate).getTime();
   if (Number.isNaN(then)) {
-    return {
-      state: 'unknown',
-      label: 'Availability unverified',
-      ageDays: null,
-      rankPenalty: 2,
-    };
+    return { state: 'unknown', label: 'Availability unverified', ageDays: null, rankPenalty: 2 };
   }
   const diffDays = Math.max(0, Math.round((Date.now() - then) / (1000 * 60 * 60 * 24)));
   if (diffDays <= 3) {
@@ -190,9 +176,6 @@ function getTrigrams(text: string): Set<string> {
   return set;
 }
 
-/**
- * pg_trgm-equivalent trigram Dice similarity (0.0 to 1.0).
- */
 export function trigramSimilarity(a: string, b: string): number {
   const ta = getTrigrams(a);
   const tb = getTrigrams(b);
@@ -204,11 +187,6 @@ export function trigramSimilarity(a: string, b: string): number {
   return (2 * overlap) / (ta.size + tb.size);
 }
 
-/**
- * Deterministic local hashed semantic embedding (96-dim bag of normalized
- * word + domain-synonym + char-ngram features) so semantic matching works
- * 100% locally with zero paid API dependency.
- */
 function embedTextLocally(text: string): Float32Array {
   const dim = 96;
   const vec = new Float32Array(dim);
@@ -252,11 +230,44 @@ function cosineSim(a: Float32Array, b: Float32Array): number {
   return dot;
 }
 
+function extractFirstNumber(value: unknown): number | null {
+  if (typeof value === 'number' && !Number.isNaN(value)) return value;
+  if (typeof value !== 'string') return null;
+  const m = value.match(/(\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const num = parseFloat(m[1]);
+  return Number.isNaN(num) ? null : num;
+}
+
+function normalizeVoltage(value: string): string | null {
+  const m = value.toUpperCase().match(/\b(12|24|110|220|230|415|440)\s*V/);
+  if (!m) return null;
+  return `${m[1]}V`;
+}
+
+function normalizeMaterialToken(value: string): string | null {
+  const lower = value.toLowerCase();
+  if (/viton|fkm/.test(lower)) return 'FKM';
+  if (/epdm/.test(lower)) return 'EPDM';
+  if (/\bnbr\b|nitrile/.test(lower)) return 'NBR';
+  if (/ss\s*316|316l/.test(lower)) return 'SS316';
+  if (/ss\s*304/.test(lower)) return 'SS304';
+  if (/cr\s*27|high[\s-]*chrome/.test(lower)) return 'CR27';
+  if (/cast\s*iron|\bci\b|gg25/.test(lower)) return 'CI';
+  return null;
+}
+
+function normalizeRatio(value: string): string | null {
+  const m = value.match(/(\d+(?:\.\d+)?)\s*:\s*1/);
+  if (m) return `${parseFloat(m[1])}:1`;
+  const solo = value.match(/\b(\d+(?:\.\d+)?)\b/);
+  return solo ? `${parseFloat(solo[1])}:1` : null;
+}
+
 export function parseQueryDeterministically(rawQuery: string): ParsedSearchIntent {
   const q = rawQuery.trim();
   const lower = q.toLowerCase();
 
-  // 1. Detect 3D bearing/seal dimensions like 25x52x15 or 20*35*7
   let detectedDimensionsMm: { id?: number; od?: number; width?: number } | null = null;
   const dimMatch = lower.match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/);
   if (dimMatch) {
@@ -267,16 +278,14 @@ export function parseQueryDeterministically(rawQuery: string): ParsedSearchInten
     };
   }
 
-  // 2. Detect MPN / SKU patterns (e.g., 6205, 6205-2RS, 4WE6, NMRV050, LC1D32, HGH20CA, INDQ-...)
   let detectedMpnOrSku: string | null = null;
   const mpnMatch = q.match(
-    /\b(INDQ-[A-Z0-9-]+|6[023]\d{2}(?:-[A-Z0-9/]+)?|222\d{2}\s?[A-Z]*|302\d{2}|NU\s?207|7208|UCP\s?205|4WE\d+[A-Z0-9/]*|DSG-01[A-Z0-9-]*|NMRV\s?0?\d{2}|LC1D\d+[A-Z0-9]*|HGH\d{2}CA|SFU\d{4}|SPB[-\s]?\d{4}|L100|L110|0160\s?R\s?010|CR\s?5-10|PV2R1)\b/i
+    /\b(INDQ-[A-Z0-9-]+|6[023]\d{2}(?:-[A-Z0-9/]+)?|222\d{2}\s?[A-Z]*|302\d{2}|NU\s?207|7208|UCP\s?205|4WE\d+[A-Z0-9/]*|DSG-01[A-Z0-9-]*|NMRV\s?0?\d{2}(?:-\d{1,3})?|LC1D\d+[A-Z0-9]*|HGH\d{2}CA|SFU\d{4}|SPB[-\s]?\d{4}|L100|L110|0160\s?R\s?010|CR\s?5-10|PV2R1)\b/i
   );
   if (mpnMatch) {
     detectedMpnOrSku = mpnMatch[1].toUpperCase();
   }
 
-  // 3. Detect Maharashtra location
   let detectedLocation: { label: string; lat: number; lng: number } | null = null;
   for (const loc of LOCATION_ALIASES) {
     if (loc.keywords.some((kw) => kw.length >= 3 && lower.includes(kw))) {
@@ -285,10 +294,8 @@ export function parseQueryDeterministically(rawQuery: string): ParsedSearchInten
     }
   }
 
-  // 4. Detect urgency
-  const detectedUrgency = /\b(urgent|urgently|breakdown|stopped|immediately|today|asap|critical|emergency)\b/i.test(lower);
+  const detectedUrgency = /\b(urgent|urgently|breakdown|stopped|immediately|today|asap|critical|emergency|linedown|line\s*down)\b/i.test(lower);
 
-  // 5. Detect category
   let detectedCategory: PartCategory | null = null;
   let bestCatHits = 0;
   for (const ch of CATEGORY_HINTS) {
@@ -299,7 +306,6 @@ export function parseQueryDeterministically(rawQuery: string): ParsedSearchInten
     }
   }
 
-  // 6. Detect explicit technical specs (kW, HP, bar, V, mm bore, seal)
   const detectedSpecs: Record<string, string> = {};
   if (detectedDimensionsMm?.id) detectedSpecs.innerDiameterMm = `${detectedDimensionsMm.id} mm`;
   if (detectedDimensionsMm?.od) detectedSpecs.outerDiameterMm = `${detectedDimensionsMm.od} mm`;
@@ -308,17 +314,31 @@ export function parseQueryDeterministically(rawQuery: string): ParsedSearchInten
   const kwMatch = lower.match(/(\d+(?:\.\d+)?)\s*kw\b/);
   if (kwMatch) detectedSpecs.powerKw = `${kwMatch[1]} kW`;
 
-  const barMatch = lower.match(/(\d+)\s*bar\b/);
+  const barMatch = lower.match(/(\d+(?:\.\d+)?)\s*bar\b/);
   if (barMatch) detectedSpecs.pressureBar = `${barMatch[1]} bar`;
 
-  const voltMatch = lower.match(/\b(24v|230v|415v|220v)\b/i);
+  const voltMatch = lower.match(/\b(12v|24v|110v|220v|230v|415v|440v)\b/i);
   if (voltMatch) detectedSpecs.voltage = voltMatch[1].toUpperCase();
+
+  const ratioMatch = lower.match(/\b(?:ratio|i\s*=)\s*[:=]?\s*(\d+(?:\.\d+)?\s*:\s*1|\d+)\b/i);
+  if (ratioMatch) {
+    detectedSpecs.ratio = ratioMatch[1].includes(':')
+      ? ratioMatch[1].replace(/\s+/g, '')
+      : `${ratioMatch[1]}:1`;
+  }
+
+  const dnMatch = q.match(/\b(DN\s?\d{2,4})\b/i);
+  if (dnMatch) detectedSpecs.nominalSize = dnMatch[1].replace(/\s+/g, '').toUpperCase();
 
   if (/(?:\b|[-_\d])2rs[h]?\b|\brubber\s*seal\b/i.test(lower)) detectedSpecs.sealType = '2RS';
   if (/(?:\b|[-_\d])(?:zz|2z)\b|\bmetal\s*shield|\bshielded\b/i.test(lower)) detectedSpecs.sealType = 'ZZ';
   if (/\bc3\b/i.test(lower)) detectedSpecs.clearance = 'C3';
+  else if (/\bcn\b|normal\s*clearance/i.test(lower)) detectedSpecs.clearance = 'CN';
   if (/\bviton\b|\bfkm\b/i.test(lower)) detectedSpecs.material = 'FKM (Viton)';
-  if (/\bss316\b/i.test(lower)) detectedSpecs.material = 'SS316';
+  else if (/\bepdm\b/i.test(lower)) detectedSpecs.material = 'EPDM';
+  else if (/\bnbr\b|\bnitrile\b/i.test(lower)) detectedSpecs.material = 'NBR';
+  else if (/\bss316\b|\bss\s*316\b/i.test(lower)) detectedSpecs.material = 'SS316';
+  else if (/\bcr27\b/i.test(lower)) detectedSpecs.material = 'CR27';
 
   return {
     rawQuery: q,
@@ -330,8 +350,100 @@ export function parseQueryDeterministically(rawQuery: string): ParsedSearchInten
     detectedUrgency,
     detectedSpecs,
     aiEnhanced: false,
-    aiNote: 'Deterministic multi-stage engineering matcher (local trigram + spec + vector engine).',
+    aiNote: 'Deterministic explainable engineering matcher (hard-constraint gate + trigram + spec + vector engine).',
   };
+}
+
+/**
+ * Computes transparent 0–100 supplier ranking score for emergency breakdown sourcing.
+ * Never treats unverified directory listings as confirmed stock.
+ */
+function computeSupplierRanking(offer: {
+  distanceKm: number | null;
+  verificationLevel: number;
+  freshnessState: StockFreshnessState;
+  status: InventoryStatus;
+  quantity: number;
+  unitPriceInr: number;
+  referencePriceInr: number;
+  qualityRating: number;
+  onTimeDeliveryRate: number;
+  isIsoCertified: boolean;
+  isDemo: boolean;
+}): { score: number; reasons: string[] } {
+  const reasons: string[] = [];
+  let score = 0;
+
+  // Stock & freshness (up to 38 pts)
+  if (offer.status === 'in_stock' && offer.quantity > 0) {
+    if (offer.freshnessState === 'confirmed_recently') {
+      score += 38;
+      reasons.push('+38 freshly confirmed in stock');
+    } else if (offer.freshnessState === 'needs_confirmation') {
+      score += 24;
+      reasons.push('+24 in stock (needs confirmation)');
+    } else if (offer.freshnessState === 'stale') {
+      score += 12;
+      reasons.push('+12 stale stock record');
+    } else {
+      score += 6;
+      reasons.push('+6 unverified stock status');
+    }
+  } else if (offer.status === 'low_stock' && offer.quantity > 0) {
+    score += offer.freshnessState === 'confirmed_recently' ? 28 : 16;
+    reasons.push('low stock quantity');
+  } else if (offer.status === 'on_request') {
+    score += 8;
+    reasons.push('on request only');
+  } else {
+    reasons.push('out of stock / unavailable');
+  }
+
+  // Distance (up to 25 pts)
+  if (offer.distanceKm !== null) {
+    if (offer.distanceKm <= 15) {
+      score += 25;
+      reasons.push(`+25 nearby (${offer.distanceKm} km)`);
+    } else if (offer.distanceKm <= 50) {
+      score += 20;
+      reasons.push(`+20 regional (${offer.distanceKm} km)`);
+    } else if (offer.distanceKm <= 150) {
+      score += 12;
+      reasons.push(`+12 intra-state (${offer.distanceKm} km)`);
+    } else {
+      score += 5;
+      reasons.push(`+5 long-haul (${offer.distanceKm} km)`);
+    }
+  } else {
+    score += 6;
+  }
+
+  // Verification tier (up to 15 pts)
+  const verPts = Math.min(15, offer.verificationLevel * 3);
+  score += verPts;
+  reasons.push(`+${verPts} verification L${offer.verificationLevel}`);
+
+  // Reliability & ISO (up to 12 pts) — labeled clearly if demo-simulated
+  const relPts = Math.min(12, Math.round((offer.qualityRating / 5) * 8) + (offer.isIsoCertified ? 4 : 0));
+  score += relPts;
+  if (offer.isIsoCertified) {
+    reasons.push(offer.isDemo ? `+${relPts} ISO/rating (demo metric)` : `+${relPts} ISO/rating`);
+  }
+
+  // Price competitiveness vs reference (up to 10 pts)
+  if (offer.unitPriceInr > 0 && offer.referencePriceInr > 0) {
+    const ratio = offer.unitPriceInr / offer.referencePriceInr;
+    if (ratio <= 1.0) {
+      score += 10;
+      reasons.push('+10 at/below ref price');
+    } else if (ratio <= 1.15) {
+      score += 7;
+    } else if (ratio <= 1.35) {
+      score += 4;
+    }
+  }
+
+  return { score: Math.min(100, Math.round(score)), reasons };
 }
 
 export function runMultiStagePartMatching(options: {
@@ -346,6 +458,9 @@ export function runMultiStagePartMatching(options: {
   inventory?: InventoryRecord[];
   parsedIntentOverride?: Partial<ParsedSearchIntent>;
   maxResults?: number;
+  isoCertifiedOnly?: boolean;
+  minQualityRating?: number;
+  includeIncompatible?: boolean;
 }): { intent: ParsedSearchIntent; results: PartMatchResult[] } {
   const parts = options.parts ?? INITIAL_CATALOG_PARTS;
   const suppliers = options.suppliers ?? INITIAL_DEMO_SUPPLIERS;
@@ -361,7 +476,6 @@ export function runMultiStagePartMatching(options: {
     },
   };
 
-  // Resolve origin coordinates for distance sorting
   let refLat = options.originLat ?? intent.detectedLocation?.lat;
   let refLng = options.originLng ?? intent.detectedLocation?.lng;
   if ((!refLat || !refLng) && options.districtFilter && options.districtFilter !== 'All') {
@@ -377,6 +491,7 @@ export function runMultiStagePartMatching(options: {
   );
   const qNorm = intent.rawQuery.toLowerCase().trim();
   const qCompact = qNorm.replace(/[^a-z0-9]/g, '');
+  const includeIncompatible = options.includeIncompatible ?? true;
 
   const scored: PartMatchResult[] = [];
 
@@ -391,8 +506,16 @@ export function runMultiStagePartMatching(options: {
     const matchingSpecs: MatchBreakdownItem[] = [];
     const differences: MatchBreakdownItem[] = [];
     const missingInfo: string[] = [];
+    const rejectionReasons: string[] = [];
+    const conflictingSpecs: string[] = [];
 
-    let score = 0;
+    let engineeringScore = 0;
+    let exactSkuHit = false;
+    let exactMpnHit = false;
+    let altMpnHit = false;
+    let exactDim3dHit = false;
+    let hasHardRejection = false;
+    let hasReviewWarning = false;
     let stage = 'Semantic & Full-Text Match';
     let confidence: CompatibilityConfidence = 'partial_spec_match';
 
@@ -402,7 +525,8 @@ export function runMultiStagePartMatching(options: {
 
     // Stage 1: Exact SKU Match
     if (qCompact.length >= 4 && (skuCompact === qCompact || qCompact.includes(skuCompact))) {
-      score = 100;
+      exactSkuHit = true;
+      engineeringScore = 100;
       stage = 'Stage 1 · Exact SKU Match';
       confidence = 'exact_verified';
       matchingSpecs.push({ attribute: 'SKU', requested: intent.rawQuery, actual: part.sku, status: 'match' });
@@ -410,14 +534,23 @@ export function runMultiStagePartMatching(options: {
 
     // Stage 2: MPN & Alternative MPN Match
     const mpnToken = (intent.detectedMpnOrSku ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (score < 95 && mpnToken.length >= 3) {
-      if (mpnCompact === mpnToken || mpnCompact.startsWith(mpnToken) || mpnToken.startsWith(mpnCompact)) {
-        score = Math.max(score, 94);
-        stage = 'Stage 2 · Manufacturer Part Number Match';
-        confidence = mpnCompact === mpnToken ? 'exact_verified' : 'dimensional_match_verify_seal';
+    const mpnBaseDigits = mpnToken.match(/^(6[023]\d{2}|222\d{2}|302\d{2}|4we\d+|nmrv0?\d{2}|lc1d\d+)/)?.[1] ?? '';
+    const partBaseMatch = mpnBaseDigits !== '' && mpnCompact.includes(mpnBaseDigits);
+    if (!exactSkuHit && mpnToken.length >= 3) {
+      if (mpnCompact === mpnToken) {
+        exactMpnHit = true;
+        engineeringScore = Math.max(engineeringScore, 96);
+        stage = 'Stage 2 · Exact Manufacturer Part Number Match';
+        confidence = 'exact_verified';
         matchingSpecs.push({ attribute: 'MPN', requested: intent.detectedMpnOrSku!, actual: part.mpn, status: 'match' });
+      } else if (mpnCompact.startsWith(mpnToken) || mpnToken.startsWith(mpnCompact) || partBaseMatch) {
+        engineeringScore = Math.max(engineeringScore, 88);
+        stage = 'Stage 2 · Base Model Series Match (Verify Suffixes)';
+        confidence = 'dimensional_match_verify_seal';
+        matchingSpecs.push({ attribute: 'MPN Series', requested: intent.detectedMpnOrSku!, actual: part.mpn, status: 'match' });
       } else if (altCompacts.some((a) => a === mpnToken || a.includes(mpnToken) || mpnToken.includes(a))) {
-        score = Math.max(score, 89);
+        altMpnHit = true;
+        engineeringScore = Math.max(engineeringScore, 86);
         stage = 'Stage 2 · Cross-Reference Alternative MPN Match';
         confidence = 'functional_alternative_review';
         matchingSpecs.push({
@@ -429,10 +562,26 @@ export function runMultiStagePartMatching(options: {
       }
     }
 
-    // Stage 5: Dimensional & Technical Spec Matching
+    // General boundary-safe exact MPN match for OEM codes not covered by prefix regexes
+    if (!exactSkuHit && !exactMpnHit && part.mpn.trim().length >= 5) {
+      const escapedMpn = part.mpn.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const mpnBoundaryRe = new RegExp(`(?:^|[^a-z0-9-])${escapedMpn}(?:$|[^a-z0-9-])`, 'i');
+      if (mpnBoundaryRe.test(qNorm)) {
+        exactMpnHit = true;
+        engineeringScore = Math.max(engineeringScore, 96);
+        stage = 'Stage 2 · Exact Manufacturer Part Number Match';
+        confidence = 'exact_verified';
+        matchingSpecs.push({ attribute: 'MPN', requested: part.mpn, actual: part.mpn, status: 'match' });
+      }
+    }
+
+    // Stage 3: HARD CONSTRAINT — Dimensional checks
     const specs = part.specifications;
-    if (intent.detectedDimensionsMm) {
-      const { id, od, width } = intent.detectedDimensionsMm;
+    const reqId = intent.detectedDimensionsMm?.id ?? extractFirstNumber(intent.detectedSpecs.innerDiameterMm) ?? undefined;
+    const reqOd = intent.detectedDimensionsMm?.od ?? extractFirstNumber(intent.detectedSpecs.outerDiameterMm) ?? undefined;
+    const reqW = intent.detectedDimensionsMm?.width ?? extractFirstNumber(intent.detectedSpecs.widthMm) ?? undefined;
+
+    if (reqId !== undefined || reqOd !== undefined || reqW !== undefined) {
       const pId = Number(specs.innerDiameterMm ?? specs.boreMm ?? specs.shaftDiameterMm ?? NaN);
       const pOd = Number(specs.outerDiameterMm ?? NaN);
       const pW = Number(specs.widthMm ?? NaN);
@@ -440,49 +589,60 @@ export function runMultiStagePartMatching(options: {
       let dimMatches = 0;
       let dimMismatches = 0;
 
-      if (id !== undefined) {
-        if (!Number.isNaN(pId) && Math.abs(pId - id) < 0.05) {
+      if (reqId !== undefined) {
+        if (!Number.isNaN(pId) && Math.abs(pId - reqId) < 0.05) {
           dimMatches++;
-          matchingSpecs.push({ attribute: 'Inner Diameter / Bore', requested: `${id} mm`, actual: `${pId} mm`, status: 'match' });
+          matchingSpecs.push({ attribute: 'Inner Diameter / Bore', requested: `${reqId} mm`, actual: `${pId} mm`, status: 'match' });
         } else if (!Number.isNaN(pId)) {
           dimMismatches++;
-          differences.push({ attribute: 'Inner Diameter / Bore', requested: `${id} mm`, actual: `${pId} mm`, status: 'difference' });
+          hasHardRejection = true;
+          conflictingSpecs.push('innerDiameterMm');
+          rejectionReasons.push(`Bore/ID mismatch: requested ${reqId} mm vs candidate ${pId} mm.`);
+          differences.push({ attribute: 'Inner Diameter / Bore', requested: `${reqId} mm`, actual: `${pId} mm`, status: 'difference' });
         } else {
-          missingInfo.push(`Inner diameter (${id} mm requested) not applicable or not listed`);
+          missingInfo.push(`Inner diameter (${reqId} mm requested) not listed on candidate.`);
         }
       }
-      if (od !== undefined) {
-        if (!Number.isNaN(pOd) && Math.abs(pOd - od) < 0.05) {
+      if (reqOd !== undefined) {
+        if (!Number.isNaN(pOd) && Math.abs(pOd - reqOd) < 0.05) {
           dimMatches++;
-          matchingSpecs.push({ attribute: 'Outer Diameter', requested: `${od} mm`, actual: `${pOd} mm`, status: 'match' });
+          matchingSpecs.push({ attribute: 'Outer Diameter', requested: `${reqOd} mm`, actual: `${pOd} mm`, status: 'match' });
         } else if (!Number.isNaN(pOd)) {
           dimMismatches++;
-          differences.push({ attribute: 'Outer Diameter', requested: `${od} mm`, actual: `${pOd} mm`, status: 'difference' });
+          hasHardRejection = true;
+          conflictingSpecs.push('outerDiameterMm');
+          rejectionReasons.push(`Outer diameter mismatch: requested ${reqOd} mm vs candidate ${pOd} mm.`);
+          differences.push({ attribute: 'Outer Diameter', requested: `${reqOd} mm`, actual: `${pOd} mm`, status: 'difference' });
         }
       }
-      if (width !== undefined) {
-        if (!Number.isNaN(pW) && Math.abs(pW - width) < 0.2) {
+      if (reqW !== undefined) {
+        if (!Number.isNaN(pW) && Math.abs(pW - reqW) < 0.25) {
           dimMatches++;
-          matchingSpecs.push({ attribute: 'Width / Thickness', requested: `${width} mm`, actual: `${pW} mm`, status: 'match' });
+          matchingSpecs.push({ attribute: 'Width / Thickness', requested: `${reqW} mm`, actual: `${pW} mm`, status: 'match' });
         } else if (!Number.isNaN(pW)) {
           dimMismatches++;
-          differences.push({ attribute: 'Width / Thickness', requested: `${width} mm`, actual: `${pW} mm`, status: 'difference' });
+          hasHardRejection = true;
+          conflictingSpecs.push('widthMm');
+          rejectionReasons.push(`Width mismatch: requested ${reqW} mm vs candidate ${pW} mm.`);
+          differences.push({ attribute: 'Width / Thickness', requested: `${reqW} mm`, actual: `${pW} mm`, status: 'difference' });
         }
       }
 
       if (dimMatches === 3 && dimMismatches === 0) {
-        score = Math.max(score, 95);
-        stage = 'Stage 5 · Exact 3D Dimensional Specification Match';
-        confidence = intent.detectedSpecs.sealType ? 'exact_verified' : 'dimensional_match_verify_seal';
+        exactDim3dHit = true;
+        engineeringScore = Math.max(engineeringScore, 93);
+        stage = 'Stage 5 · Exact 3D Dimensional Match';
+        if (confidence === 'partial_spec_match') {
+          confidence = intent.detectedSpecs.sealType ? 'exact_verified' : 'dimensional_match_verify_seal';
+        }
       } else if (dimMatches >= 2 && dimMismatches === 0) {
-        score = Math.max(score, 80);
-        stage = 'Stage 5 · Partial Dimensional Match';
-      } else if (dimMismatches > 0) {
-        score = Math.max(0, score - dimMismatches * 22);
+        engineeringScore = Math.max(engineeringScore, 78);
+        stage = 'Stage 5 · Partial Dimensional Match (Verify Missing Dimension)';
+        hasReviewWarning = true;
       }
     }
 
-    // Spec sub-checks: Seal Type, Clearance, kW, Voltage, Material
+    // HARD CONSTRAINT — Seal / Shield conflict (2RS rubber vs ZZ steel shield)
     if (intent.detectedSpecs.sealType) {
       const requestedSeal = intent.detectedSpecs.sealType.toLowerCase();
       const actualSeal = String(specs.sealType ?? '');
@@ -499,7 +659,7 @@ export function runMultiStagePartMatching(options: {
         (actualSeal !== '' && !sealMatches);
 
       if (sealMatches) {
-        score = Math.min(100, score + 6);
+        engineeringScore = Math.min(100, engineeringScore + 6);
         matchingSpecs.push({
           attribute: 'Seal / Shield',
           requested: intent.detectedSpecs.sealType,
@@ -507,56 +667,162 @@ export function runMultiStagePartMatching(options: {
           status: 'match',
         });
       } else if (explicitSealConflict) {
+        hasHardRejection = true;
+        conflictingSpecs.push('sealType');
+        const actualLabel = actualSeal || (actualIsZz ? 'ZZ (Metal Shield)' : actualIs2rs ? '2RS (Rubber Seal)' : 'Different seal');
+        rejectionReasons.push(`Seal/shield conflict: requested ${intent.detectedSpecs.sealType} vs candidate ${actualLabel}. Not safe as a direct drop-in.`);
         differences.push({
           attribute: 'Seal / Shield',
           requested: intent.detectedSpecs.sealType,
-          actual: actualSeal || (actualIsZz ? 'ZZ (Metal Shield)' : actualIs2rs ? '2RS (Rubber Seal)' : 'Different seal'),
+          actual: actualLabel,
           status: 'difference',
         });
         confidence = 'dimensional_match_verify_seal';
-        score = Math.min(score, 82);
-        score = Math.max(score - 14, 0);
       }
     } else if (part.category === 'Bearings' && specs.sealType) {
-      missingInfo.push(`Seal preference (2RS rubber vs ZZ metal shield) not specified — catalog item is ${specs.sealType}`);
+      missingInfo.push(`Seal preference (2RS rubber vs ZZ metal shield) not specified — catalog item is ${specs.sealType}.`);
+      hasReviewWarning = true;
     }
 
+    // REVIEW GATE — Radial clearance mismatch (C3 vs CN)
     if (intent.detectedSpecs.clearance) {
       const actualClr = String(specs.clearance ?? '');
       if (actualClr.toLowerCase().includes(intent.detectedSpecs.clearance.toLowerCase())) {
-        score = Math.min(100, score + 6);
+        engineeringScore = Math.min(100, engineeringScore + 5);
         matchingSpecs.push({ attribute: 'Radial Clearance', requested: intent.detectedSpecs.clearance, actual: actualClr, status: 'match' });
       } else if (actualClr) {
+        hasReviewWarning = true;
+        conflictingSpecs.push('clearance');
         differences.push({ attribute: 'Radial Clearance', requested: intent.detectedSpecs.clearance, actual: actualClr, status: 'difference' });
         confidence = 'functional_alternative_review';
-        score = Math.max(score - 10, 0);
       }
     } else if (part.category === 'Bearings' && specs.clearance) {
-      missingInfo.push(`Radial clearance (CN vs C3) not specified — verify motor operating temperature`);
+      missingInfo.push('Radial clearance (CN vs C3) not specified — verify motor operating temperature.');
     }
 
+    // HARD CONSTRAINT — Voltage conflict
+    if (intent.detectedSpecs.voltage) {
+      const reqV = normalizeVoltage(intent.detectedSpecs.voltage);
+      const actRaw = String(specs.coilVoltage ?? specs.voltageV ?? specs.voltage ?? specs.supplyVoltage ?? '');
+      const actV = normalizeVoltage(actRaw);
+      if (reqV && actV) {
+        if (reqV === actV) {
+          engineeringScore = Math.max(engineeringScore, 80);
+          matchingSpecs.push({ attribute: 'Voltage', requested: reqV, actual: actV, status: 'match' });
+        } else {
+          hasHardRejection = true;
+          conflictingSpecs.push('voltage');
+          rejectionReasons.push(`Voltage mismatch: requested ${reqV} vs candidate ${actV}. Energizing mismatched coil/motor risks immediate failure.`);
+          differences.push({ attribute: 'Voltage', requested: reqV, actual: actV, status: 'difference' });
+        }
+      }
+    }
+
+    // HARD CONSTRAINT — Power kW mismatch (>5% difference)
     if (intent.detectedSpecs.powerKw) {
       const reqKw = parseFloat(intent.detectedSpecs.powerKw);
       const actKw = Number(specs.powerKw ?? specs.motorPowerKw ?? NaN);
-      if (!Number.isNaN(actKw)) {
-        if (Math.abs(actKw - reqKw) < 0.05) {
-          score = Math.max(score, 84);
+      if (!Number.isNaN(actKw) && reqKw > 0) {
+        if (Math.abs(actKw - reqKw) / reqKw <= 0.05) {
+          engineeringScore = Math.max(engineeringScore, 84);
           matchingSpecs.push({ attribute: 'Power Rating', requested: `${reqKw} kW`, actual: `${actKw} kW`, status: 'match' });
         } else {
+          hasHardRejection = true;
+          conflictingSpecs.push('powerKw');
+          rejectionReasons.push(`Power mismatch: requested ${reqKw} kW vs candidate ${actKw} kW.`);
           differences.push({ attribute: 'Power Rating', requested: `${reqKw} kW`, actual: `${actKw} kW`, status: 'difference' });
         }
       }
     }
 
-    if (intent.detectedSpecs.material) {
-      const specBlob = JSON.stringify(specs).toLowerCase() + ' ' + part.name.toLowerCase();
-      if (specBlob.includes(intent.detectedSpecs.material.toLowerCase().split(' ')[0])) {
-        score = Math.min(100, score + 8);
-        matchingSpecs.push({ attribute: 'Material', requested: intent.detectedSpecs.material, actual: intent.detectedSpecs.material, status: 'match' });
+    // HARD CONSTRAINT — Pressure rating shortfall
+    if (intent.detectedSpecs.pressureBar) {
+      const reqBar = parseFloat(intent.detectedSpecs.pressureBar);
+      const actBar = extractFirstNumber(specs.maxPressureBar ?? specs.pressureBar ?? specs.pressureRating ?? specs.workingPressureBar);
+      if (actBar !== null && !Number.isNaN(reqBar)) {
+        if (actBar >= reqBar) {
+          engineeringScore = Math.max(engineeringScore, 78);
+          matchingSpecs.push({ attribute: 'Pressure Rating', requested: `≥ ${reqBar} bar`, actual: `${actBar} bar`, status: 'match' });
+        } else {
+          hasHardRejection = true;
+          conflictingSpecs.push('pressureBar');
+          rejectionReasons.push(`Insufficient pressure rating: requested ${reqBar} bar vs candidate rated only ${actBar} bar.`);
+          differences.push({ attribute: 'Pressure Rating', requested: `≥ ${reqBar} bar`, actual: `${actBar} bar`, status: 'difference' });
+        }
       }
     }
 
-    // Stage 3, 4 & 6: Full-Text, Trigram & Local Vector Semantic Scoring
+    // HARD CONSTRAINT — Gearbox ratio mismatch
+    if (intent.detectedSpecs.ratio) {
+      const reqRatio = normalizeRatio(intent.detectedSpecs.ratio);
+      const actRatio = normalizeRatio(String(specs.ratio ?? specs.reductionRatio ?? ''));
+      if (reqRatio && actRatio) {
+        if (reqRatio === actRatio) {
+          engineeringScore = Math.max(engineeringScore, 84);
+          matchingSpecs.push({ attribute: 'Gear Ratio', requested: reqRatio, actual: actRatio, status: 'match' });
+        } else {
+          hasHardRejection = true;
+          conflictingSpecs.push('ratio');
+          rejectionReasons.push(`Gearbox ratio conflict: requested ${reqRatio} vs candidate ${actRatio}.`);
+          differences.push({ attribute: 'Gear Ratio', requested: reqRatio, actual: actRatio, status: 'difference' });
+        }
+      }
+    }
+
+    // HARD CONSTRAINT — Nominal DN size conflict
+    if (intent.detectedSpecs.nominalSize) {
+      const reqDn = intent.detectedSpecs.nominalSize.replace(/\s+/g, '').toUpperCase();
+      const actDnRaw = String(specs.nominalSize ?? specs.size ?? part.name).match(/\bDN\s?(\d{2,4})\b/i);
+      if (actDnRaw) {
+        const actDn = `DN${actDnRaw[1]}`;
+        if (actDn === reqDn) {
+          engineeringScore = Math.max(engineeringScore, 82);
+          matchingSpecs.push({ attribute: 'Nominal Size', requested: reqDn, actual: actDn, status: 'match' });
+        } else {
+          hasHardRejection = true;
+          conflictingSpecs.push('nominalSize');
+          rejectionReasons.push(`Flange/nominal size mismatch: requested ${reqDn} vs candidate ${actDn}.`);
+          differences.push({ attribute: 'Nominal Size', requested: reqDn, actual: actDn, status: 'difference' });
+        }
+      }
+    }
+
+    // HARD CONSTRAINT — Explicit material conflict (e.g. Viton/FKM vs NBR)
+    if (intent.detectedSpecs.material) {
+      const reqMat = normalizeMaterialToken(intent.detectedSpecs.material);
+      const specBlob = `${JSON.stringify(specs)} ${part.name}`;
+      const actMat = normalizeMaterialToken(String(specs.sealMaterial ?? specs.material ?? specs.bodyMaterial ?? specBlob));
+      if (reqMat && actMat) {
+        if (reqMat === actMat || specBlob.toLowerCase().includes(reqMat.toLowerCase())) {
+          engineeringScore = Math.min(100, engineeringScore + 6);
+          matchingSpecs.push({ attribute: 'Material', requested: intent.detectedSpecs.material, actual: actMat, status: 'match' });
+        } else if (
+          (reqMat === 'FKM' && actMat === 'NBR') ||
+          (reqMat === 'EPDM' && actMat === 'NBR') ||
+          (reqMat === 'SS316' && (actMat === 'SS304' || actMat === 'CI'))
+        ) {
+          hasHardRejection = true;
+          conflictingSpecs.push('material');
+          rejectionReasons.push(`Material compatibility conflict: requested ${reqMat} vs candidate ${actMat}.`);
+          differences.push({ attribute: 'Material', requested: reqMat, actual: actMat, status: 'difference' });
+        }
+      }
+    }
+
+    // HARD CONSTRAINT — Category mismatch when user explicitly targets category + MPN or dimensions
+    if (
+      intent.detectedCategory &&
+      part.category !== intent.detectedCategory &&
+      (intent.detectedMpnOrSku || intent.detectedDimensionsMm) &&
+      !exactSkuHit &&
+      !exactMpnHit &&
+      !altMpnHit
+    ) {
+      hasHardRejection = true;
+      rejectionReasons.push(`Category mismatch: requested ${intent.detectedCategory} vs candidate ${part.category}.`);
+    }
+
+    // Lexical / trigram / local vector score kept strictly SEPARATE from engineeringScore
     const searchableDoc = `${part.name} ${part.sku} ${part.mpn} ${part.altMpns.join(' ')} ${part.manufacturer} ${part.category} ${part.subType} ${part.dimensionsSummary} ${part.description} ${Object.entries(specs).map(([k, v]) => `${k} ${v}`).join(' ')}`;
     const trgm = trigramSimilarity(intent.rawQuery, `${part.name} ${part.mpn} ${part.subType} ${part.dimensionsSummary}`);
     const partVec = embedTextLocally(searchableDoc);
@@ -578,31 +844,85 @@ export function runMultiStagePartMatching(options: {
     }
     const tokenRatio = queryTokens.length > 0 ? tokenHits / queryTokens.length : 0;
 
-    const lexicalSemanticScore = Math.round(
+    const textSimilarityScore = Math.round(
       Math.min(88, tokenRatio * 55 + vecSim * 32 + trgm * 25 + (intent.detectedCategory === part.category ? 12 : 0))
     );
 
-    if (score === 0) {
-      score = lexicalSemanticScore;
-      if (tokenRatio >= 0.7) {
-        stage = 'Stage 4 · Full-Text & Trigram Spec Match';
-      } else {
-        stage = 'Stage 6 · Semantic Similarity & Category Match';
-      }
-    } else {
-      score = Math.min(100, Math.round(score * 0.82 + lexicalSemanticScore * 0.22));
-    }
+    // Final compatibility classification & safeToInstall gate
+    let classification: CompatibilityClassification;
+    let safeToInstall = false;
+    let requiresHumanVerification = false;
+    let confidenceBasis = '';
+    let finalScore = 0;
 
-    // If user query is empty, return catalog items cleanly
     if (!qNorm) {
-      score = 100;
+      classification = 'exact_match';
+      safeToInstall = false;
+      requiresHumanVerification = true;
+      finalScore = 100;
       stage = 'Catalog Browse';
       confidence = 'exact_verified';
+      confidenceBasis = 'Reference catalog browse (no query constraints provided).';
+    } else if (hasHardRejection) {
+      // NEVER allow text similarity to override a hard engineering rejection
+      classification = 'incompatible';
+      safeToInstall = false;
+      requiresHumanVerification = true;
+      finalScore = Math.min(35, Math.max(5, Math.round(textSimilarityScore * 0.35)));
+      stage = 'Rejected · Hard Engineering Constraint Failed';
+      confidence = 'partial_spec_match';
+      confidenceBasis = `Blocked by ${rejectionReasons.length} critical engineering mismatch(es): ${conflictingSpecs.join(', ') || 'category'}.`;
+    } else if (exactSkuHit || exactMpnHit) {
+      if (hasReviewWarning || differences.length > 0) {
+        classification = 'partial_review_required';
+        safeToInstall = false;
+        requiresHumanVerification = true;
+        finalScore = Math.min(86, engineeringScore);
+        confidenceBasis = 'Exact model/SKU matched, but missing or differing secondary specs require engineer review.';
+      } else {
+        classification = exactSkuHit ? 'exact_match' : 'exact_model_match';
+        safeToInstall = true;
+        requiresHumanVerification = false;
+        finalScore = Math.min(100, Math.round(engineeringScore * 0.86 + textSimilarityScore * 0.16));
+        confidence = 'exact_verified';
+        confidenceBasis = exactSkuHit ? 'Exact catalog SKU match with zero conflicting specs.' : 'Exact manufacturer part number match with zero conflicting specs.';
+      }
+    } else if (exactDim3dHit && !hasReviewWarning && differences.length === 0) {
+      classification = 'compatible_dimensional_match';
+      safeToInstall = true;
+      requiresHumanVerification = false;
+      finalScore = Math.min(96, Math.round(engineeringScore * 0.84 + textSimilarityScore * 0.18));
+      confidence = 'exact_verified';
+      confidenceBasis = 'All 3 boundary dimensions (ID/OD/Width) and requested specs match exactly.';
+    } else if (altMpnHit) {
+      classification = 'functional_alternative';
+      safeToInstall = false;
+      requiresHumanVerification = true;
+      finalScore = Math.min(85, Math.round(engineeringScore * 0.82 + textSimilarityScore * 0.16));
+      confidence = 'functional_alternative_review';
+      confidenceBasis = 'Cross-reference alternative MPN; verify tolerances, lubrication, and mounting before installation.';
+    } else if (engineeringScore >= 75) {
+      classification = 'partial_review_required';
+      safeToInstall = false;
+      requiresHumanVerification = true;
+      finalScore = Math.min(82, Math.round(engineeringScore * 0.78 + textSimilarityScore * 0.2));
+      confidenceBasis = 'Partial engineering spec match; confirm missing specifications against OEM drawing.';
+    } else {
+      classification = 'partial_review_required';
+      safeToInstall = false;
+      requiresHumanVerification = true;
+      finalScore = textSimilarityScore;
+      stage = tokenRatio >= 0.7 ? 'Stage 4 · Full-Text & Trigram Match' : 'Stage 6 · Semantic & Category Match';
+      confidenceBasis = 'Text/category similarity only — no verified MPN or 3D dimensional match.';
     }
 
-    if (qNorm && score < 24) continue;
+    // Drop pure noise candidates; KEEP hard-rejected MPN/dimension look-alikes when includeIncompatible is true
+    const isRejectedLookalike = hasHardRejection && (exactMpnHit || partBaseMatch || (intent.detectedDimensionsMm !== null && textSimilarityScore >= 25));
+    if (qNorm && !isRejectedLookalike && finalScore < 24) continue;
+    if (hasHardRejection && !includeIncompatible) continue;
+    if (hasHardRejection && !isRejectedLookalike && finalScore < 18) continue;
 
-    // Build nearby Maharashtra supplier offers sorted by freshness/stock availability, then distance, then price
+    // Build nearby Maharashtra supplier offers with transparent ranking breakdown
     const partInv = inventory.filter((i) => i.partId === part.id);
     const offers: NearbySupplierOffer[] = partInv
       .map((inv) => {
@@ -612,6 +932,26 @@ export function runMultiStagePartMatching(options: {
             ? haversineDistanceKm(refLat, refLng, sup.lat, sup.lng)
             : null;
         const freshness = computeStockFreshness(inv.lastConfirmedAt, inv.status, inv.quantity);
+        const isDemoRecord = Boolean(inv.isDemo || sup?.isDemo);
+        const isoCertifications = sup?.isoCertifications ?? (sup?.verificationLevel && sup.verificationLevel >= 4 ? ['ISO 9001:2015'] : []);
+        const isIsoCertified = sup?.isIsoCertified ?? isoCertifications.length > 0;
+        const qualityRating = sup?.qualityRating ?? (sup?.verificationLevel ? Number((3.6 + sup.verificationLevel * 0.25).toFixed(1)) : 4.5);
+        const ratingCount = sup?.ratingCount ?? (sup?.verificationLevel ? sup.verificationLevel * 14 : 32);
+        const onTimeDeliveryRate = sup?.onTimeDeliveryRate ?? (sup?.verificationLevel ? 85 + sup.verificationLevel * 2 : 94);
+        const ranking = computeSupplierRanking({
+          distanceKm: dist,
+          verificationLevel: sup?.verificationLevel ?? 2,
+          freshnessState: freshness.state,
+          status: inv.status,
+          quantity: inv.quantity,
+          unitPriceInr: inv.unitPriceInr,
+          referencePriceInr: part.referencePriceInr,
+          qualityRating,
+          onTimeDeliveryRate,
+          isIsoCertified,
+          isDemo: isDemoRecord,
+        });
+
         return {
           inventoryId: inv.id,
           supplierId: inv.supplierId,
@@ -630,33 +970,56 @@ export function runMultiStagePartMatching(options: {
           lastConfirmedAt: inv.lastConfirmedAt,
           freshnessLabel: freshness.label,
           freshnessState: freshness.state,
-          isDemo: inv.isDemo,
+          qualityRating,
+          ratingCount,
+          onTimeDeliveryRate,
+          isoCertifications,
+          isIsoCertified,
+          isDemoSimulatedMetric: isDemoRecord,
+          provenanceTier: classifyInventoryTier(inv),
+          rankingScore: ranking.score,
+          rankingReasons: ranking.reasons,
+          isDemo: isDemoRecord,
         };
       })
-      .filter((o) => !options.districtFilter || options.districtFilter === 'All' || o.district === options.districtFilter)
+      .filter((o) => {
+        if (options.districtFilter && options.districtFilter !== 'All' && o.district !== options.districtFilter) return false;
+        if (options.isoCertifiedOnly && !o.isIsoCertified) return false;
+        if (options.minQualityRating && options.minQualityRating > 0 && o.qualityRating < options.minQualityRating) return false;
+        return true;
+      })
       .sort((a, b) => {
-        // Freshness & stock tier first so stale or out-of-stock records never outrank recently confirmed stock
+        if (options.isoCertifiedOnly || (options.minQualityRating && options.minQualityRating > 0)) {
+          if (a.isIsoCertified !== b.isIsoCertified) return a.isIsoCertified ? -1 : 1;
+          if (b.qualityRating !== a.qualityRating) return b.qualityRating - a.qualityRating;
+        }
         const aFresh = computeStockFreshness(a.lastConfirmedAt, a.status, a.quantity).rankPenalty;
         const bFresh = computeStockFreshness(b.lastConfirmedAt, b.status, b.quantity).rankPenalty;
         const aStock = a.status === 'in_stock' ? 0 : a.status === 'low_stock' ? 1 : a.status === 'on_request' ? 2 : 3;
         const bStock = b.status === 'in_stock' ? 0 : b.status === 'low_stock' ? 1 : b.status === 'on_request' ? 2 : 3;
-        const aScore = aFresh * 10 + aStock;
-        const bScore = bFresh * 10 + bStock;
-        if (aScore !== bScore) return aScore - bScore;
+        const aTier = aFresh * 10 + aStock;
+        const bTier = bFresh * 10 + bStock;
+        if (aTier !== bTier) return aTier - bTier;
         if (a.distanceKm !== null && b.distanceKm !== null) return a.distanceKm - b.distanceKm;
-        return a.unitPriceInr - b.unitPriceInr;
+        return (b.rankingScore ?? 0) - (a.rankingScore ?? 0);
       });
+
+    if ((options.isoCertifiedOnly || (options.minQualityRating && options.minQualityRating > 0)) && offers.length === 0) {
+      continue;
+    }
 
     if (matchingSpecs.length === 0 && intent.detectedCategory === part.category) {
       matchingSpecs.push({ attribute: 'Category', requested: intent.detectedCategory, actual: part.category, status: 'match' });
     }
 
     const explanationParts: string[] = [];
-    if (matchingSpecs.length > 0) {
+    if (rejectionReasons.length > 0) {
+      explanationParts.push(`INCOMPATIBLE: ${rejectionReasons.join(' ')}`);
+    } else if (matchingSpecs.length > 0) {
       explanationParts.push(`Matched ${matchingSpecs.map((m) => `${m.attribute} (${m.actual})`).slice(0, 3).join(', ')}.`);
     }
-    if (differences.length > 0) {
-      explanationParts.push(`Differences requiring review: ${differences.map((d) => `${d.attribute}: ${d.actual} vs requested ${d.requested}`).join('; ')}.`);
+    if (differences.length > 0 && rejectionReasons.length === 0) {
+      explanationParts.push(`Review differences: ${differences.map((d) => `${d.attribute}: ${d.actual} vs requested ${d.requested}`).join('; ')}.`);
     }
     if (offers.length > 0) {
       const topOffer = offers[0];
@@ -668,9 +1031,21 @@ export function runMultiStagePartMatching(options: {
 
     scored.push({
       part,
-      matchPercentage: Math.min(100, Math.max(1, score)),
+      matchPercentage: Math.min(100, Math.max(1, finalScore)),
       matchStage: stage,
-      compatibilityConfidence: differences.length > 0 && confidence === 'exact_verified' ? 'dimensional_match_verify_seal' : confidence,
+      compatibilityConfidence: hasHardRejection
+        ? 'partial_spec_match'
+        : differences.length > 0 && confidence === 'exact_verified'
+          ? 'dimensional_match_verify_seal'
+          : confidence,
+      compatibilityClassification: classification,
+      safeToInstall,
+      requiresHumanVerification,
+      confidenceBasis,
+      rejectionReasons,
+      conflictingSpecs,
+      textSimilarityScore,
+      engineeringScore,
       matchingSpecs,
       differences,
       missingInfo,
@@ -679,7 +1054,25 @@ export function runMultiStagePartMatching(options: {
     });
   }
 
+  // Sort: compatible & exact first, review-required next, hard-rejected incompatible LAST
+  const classOrder: Record<CompatibilityClassification, number> = {
+    exact_match: 0,
+    exact_model_match: 1,
+    compatible_dimensional_match: 2,
+    functional_alternative: 3,
+    partial_review_required: 4,
+    incompatible: 5,
+  };
+
   scored.sort((a, b) => {
+    const aOrder = classOrder[a.compatibilityClassification ?? 'partial_review_required'];
+    const bOrder = classOrder[b.compatibilityClassification ?? 'partial_review_required'];
+    if (aOrder !== bOrder && Math.min(aOrder, bOrder) <= 2 && Math.max(aOrder, bOrder) >= 5) {
+      return aOrder - bOrder;
+    }
+    if ((a.compatibilityClassification === 'incompatible') !== (b.compatibilityClassification === 'incompatible')) {
+      return a.compatibilityClassification === 'incompatible' ? 1 : -1;
+    }
     if (b.matchPercentage !== a.matchPercentage) return b.matchPercentage - a.matchPercentage;
     const aDist = a.nearbySuppliers[0]?.distanceKm ?? 9999;
     const bDist = b.nearbySuppliers[0]?.distanceKm ?? 9999;
@@ -717,12 +1110,13 @@ const CRITICAL_SPEC_KEYS = new Set([
   'ratio',
   'threadSize',
   'nominalSize',
+  'sealType',
+  'pressureBar',
+  'maxPressureBar',
 ]);
 
 export function compareCatalogParts(parts: CatalogPart[]): PartComparisonMatrix {
-  const allKeys = Array.from(
-    new Set(parts.flatMap((p) => Object.keys(p.specifications)))
-  );
+  const allKeys = Array.from(new Set(parts.flatMap((p) => Object.keys(p.specifications))));
 
   const rows = allKeys.map((key) => {
     const values = parts.map((p) =>

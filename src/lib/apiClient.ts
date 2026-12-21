@@ -1,46 +1,53 @@
 import { auth } from './firebase';
 
-export const DEMO_SESSION_STORAGE_KEY = 'indiq_active_demo_session_v2';
-
-export interface StoredDemoSessionHeaderState {
+export interface ActiveDemoSessionState {
   roleId: string;
   username: string;
   displayName: string;
+  roleLabel: string;
+  workspaceRole: 'buyer' | 'supplier' | 'admin';
   organizationName: string;
   district: string;
   industrialArea: string;
+  expiresAt: string;
+  permissions: string[];
 }
 
-export function getActiveDemoSession(): StoredDemoSessionHeaderState | null {
-  try {
-    const raw = window.sessionStorage.getItem(DEMO_SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as StoredDemoSessionHeaderState;
-    if (!parsed || typeof parsed.roleId !== 'string' || !parsed.roleId) return null;
-    return parsed;
-  } catch {
+/**
+ * Signed demo session tokens are kept strictly in JavaScript memory
+ * (never persisted in localStorage or sessionStorage).
+ */
+let inMemoryDemoToken: string | null = null;
+let inMemoryDemoSession: ActiveDemoSessionState | null = null;
+
+export function getActiveDemoToken(): string | null {
+  return inMemoryDemoToken;
+}
+
+export function getActiveDemoSession(): ActiveDemoSessionState | null {
+  if (!inMemoryDemoSession) return null;
+  if (Date.parse(inMemoryDemoSession.expiresAt) <= Date.now()) {
+    inMemoryDemoToken = null;
+    inMemoryDemoSession = null;
     return null;
   }
+  return inMemoryDemoSession;
 }
 
-export function setActiveDemoSessionStorage(session: StoredDemoSessionHeaderState | null): void {
-  try {
-    if (!session) {
-      window.sessionStorage.removeItem(DEMO_SESSION_STORAGE_KEY);
-    } else {
-      window.sessionStorage.setItem(DEMO_SESSION_STORAGE_KEY, JSON.stringify(session));
-    }
-  } catch {
-    // Ignore storage quota / sandbox restrictions
-  }
+export function setInMemoryDemoSession(
+  token: string | null,
+  session: ActiveDemoSessionState | null
+): void {
+  inMemoryDemoToken = token;
+  inMemoryDemoSession = session;
 }
 
 /**
  * Authenticated fetch wrapper for INDIQ backend APIs.
  * - When a Firebase user is signed in, attaches `Authorization: Bearer <idToken>`.
- * - When an isolated Demo Sandbox account is active (and no Firebase user is signed in),
- *   attaches `X-INDIQ-Demo-Session: true` plus demo role/org context so the backend routes
- *   exclusively to the isolated demo sandbox without touching persistent production records.
+ * - When an isolated server-issued Demo Sandbox session is active, attaches
+ *   `Authorization: Bearer <signedDemoToken>` verified cryptographically server-side.
+ * - Never sends spoofable role/org identity headers.
  */
 export async function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers || {});
@@ -59,12 +66,10 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
       // Proceed without token if token fetch fails; backend will enforce 401 on protected routes
     }
   } else {
+    const demoToken = getActiveDemoToken();
     const demoSession = getActiveDemoSession();
-    if (demoSession) {
-      headers.set('X-INDIQ-Demo-Session', 'true');
-      headers.set('X-INDIQ-Demo-Role', demoSession.roleId);
-      headers.set('X-INDIQ-Demo-Org', demoSession.organizationName);
-      headers.set('X-INDIQ-Demo-Actor', demoSession.displayName);
+    if (demoToken && demoSession) {
+      headers.set('Authorization', `Bearer ${demoToken}`);
     }
   }
 

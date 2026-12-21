@@ -10,7 +10,9 @@ import {
   Settings,
   X,
 } from 'lucide-react';
+import { useDemo } from '../context/DemoContext';
 import { useIndiq } from '../context/IndiqContext';
+import { apiFetch } from '../lib/apiClient';
 import { computeFreshnessLabel } from '../lib/matchingEngine';
 import {
   INVENTORY_STATUS_LABELS,
@@ -63,6 +65,7 @@ export function BuyerDashboard({
     notify,
   } = useIndiq();
 
+  const { isDemoMode } = useDemo();
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const savedParts = catalogParts.filter((p) => savedPartIds.includes(p.id));
@@ -72,7 +75,26 @@ export function BuyerDashboard({
     const q = quotations.find((item) => item.id === quoteId);
     if (!q) return;
     if (q.isDemo) {
-      notify('This is a sample DEMO quotation. Create a live RFQ and submit a live quote to place a persisted order.', 'info');
+      if (!isDemoMode) {
+        notify('Open Demo Sandbox (or LineDown Intelligence) to accept sandbox quotations end-to-end.', 'info');
+        return;
+      }
+      setBusyId(quoteId);
+      try {
+        const res = await apiFetch(`/api/procurement/quotations/${encodeURIComponent(quoteId)}/accept`, {
+          method: 'POST',
+        });
+        const body = (await res.json().catch(() => ({}))) as { order?: { orderNumber?: string }; error?: string };
+        if (!res.ok) {
+          notify(body.error || 'Quotation could not be accepted in sandbox.', 'error');
+        } else {
+          notify(`Sandbox order ${body.order?.orderNumber ?? ''} confirmed from demo quotation.`, 'success');
+        }
+      } catch {
+        notify('Could not reach sandbox procurement endpoint.', 'error');
+      } finally {
+        setBusyId(null);
+      }
       return;
     }
     setBusyId(quoteId);
@@ -530,6 +552,11 @@ export function BuyerDashboard({
                             status: inv.status,
                             isSurplus: true,
                             verificationLevel: sup?.verificationLevel ?? 3,
+                            qualityRating: sup?.qualityRating ?? 4.5,
+                            ratingCount: sup?.ratingCount ?? 30,
+                            onTimeDeliveryRate: sup?.onTimeDeliveryRate ?? 95,
+                            isoCertifications: sup?.isoCertifications ?? (sup?.verificationLevel && sup.verificationLevel >= 4 ? ['ISO 9001:2015'] : []),
+                            isIsoCertified: sup?.isIsoCertified ?? ((sup?.isoCertifications?.length ?? 0) > 0),
                             lastConfirmedAt: inv.lastConfirmedAt,
                             freshnessLabel: freshness,
                             isDemo: inv.isDemo,

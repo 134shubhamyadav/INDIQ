@@ -34,7 +34,7 @@ export function buildInitialNetworkPosts(): NetworkPost[] {
       authorName: 'INDIQ Thermal & Ash Maintenance Desk',
       authorOrg: 'Chandrapur & Ghugus Industrial Cluster Noticeboard',
       authorRole: 'buyer',
-      authorVerified: true,
+      authorVerified: false,
       postType: 'rfq_request',
       district: 'Chandrapur',
       industrialArea: 'Chandrapur MIDC & Tadali',
@@ -72,7 +72,7 @@ export function buildInitialNetworkPosts(): NetworkPost[] {
       authorName: 'Khandesh Extrusion & Press Maintenance',
       authorOrg: 'Jalgaon MIDC Industrial Cluster',
       authorRole: 'buyer',
-      authorVerified: true,
+      authorVerified: false,
       postType: 'breakdown_help',
       district: 'Jalgaon',
       industrialArea: 'Jalgaon MIDC',
@@ -99,7 +99,7 @@ export function buildInitialNetworkPosts(): NetworkPost[] {
       authorName: 'Waluj Rotating Equipment Collective',
       authorOrg: 'Waluj MIDC Engineering Services',
       authorRole: 'supplier',
-      authorVerified: true,
+      authorVerified: false,
       postType: 'capacity_available',
       district: 'Chhatrapati Sambhajinagar',
       industrialArea: 'Waluj MIDC',
@@ -125,7 +125,7 @@ export function buildInitialNetworkPosts(): NetworkPost[] {
       authorName: 'Shiroli Foundry & Machining Guild',
       authorOrg: 'Shiroli MIDC Industrial Belt',
       authorRole: 'supplier',
-      authorVerified: true,
+      authorVerified: false,
       postType: 'product_launch',
       district: 'Kolhapur',
       industrialArea: 'Shiroli MIDC',
@@ -219,3 +219,38 @@ export function sanitizeHoldForList(
     pickupOtpMasked: 'INDQ-****',
   };
 }
+
+function maskEmailAddress(email: string): string {
+  if (!email || !email.includes('@')) return '';
+  const [local, domain] = email.split('@');
+  const safeLocal = local.length <= 2 ? `${local[0] || '*'}*` : `${local.slice(0, 2)}***`;
+  return `${safeLocal}@${domain}`;
+}
+
+function maskPhoneNumber(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 4) return phone ? '***' : '';
+  return `***-***-${digits.slice(-4)}`;
+}
+
+/**
+ * Redacts private contact details from public organization directory reads.
+ * Only the owning account or a verified administrator sees full contact fields.
+ */
+export function sanitizeOrganizationForPublic(
+  org: OrganizationProfile,
+  options?: { viewerUid?: string | null; isAdmin?: boolean }
+): OrganizationProfile {
+  const canViewFull =
+    Boolean(options?.isAdmin) ||
+    (Boolean(options?.viewerUid) && org.ownerUid === options?.viewerUid);
+  if (canViewFull) return org;
+  return {
+    ...org,
+    ownerEmail: maskEmailAddress(org.ownerEmail),
+    businessEmail: maskEmailAddress(org.businessEmail),
+    businessPhone: maskPhoneNumber(org.businessPhone),
+    gstin: org.gstin ? `${org.gstin.slice(0, 4)}*********` : undefined,
+  };
+}
+

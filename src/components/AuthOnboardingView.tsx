@@ -49,9 +49,9 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
   const [authBusy, setAuthBusy] = useState(false);
   const [authFeedback, setAuthFeedback] = useState<{ tone: 'error' | 'success'; text: string } | null>(null);
 
-  // Demo credentials form
+  // Demo credentials form (verified strictly server-side via POST /api/demo/session)
   const [demoUsername, setDemoUsername] = useState('demo.buyer.industrial');
-  const [demoPasscode, setDemoPasscode] = useState('INDIQ-DEMO-2026');
+  const [demoPasscode, setDemoPasscode] = useState('');
 
   // Workspace profile state (after Firebase login)
   const [displayName, setDisplayName] = useState(profile?.displayName ?? user?.displayName ?? '');
@@ -141,23 +141,39 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
     }
   };
 
-  const handleLaunchDemoRole = (roleId: DemoRoleId) => {
-    const account = loginAsDemoRole(roleId);
-    setActiveRole(account.workspaceRole);
-    notify(`Demo Sandbox active: ${account.displayName} (${account.organizationName})`, 'success');
-    onComplete();
+  const handleLaunchDemoRole = async (roleId: DemoRoleId) => {
+    setAuthBusy(true);
+    setAuthFeedback(null);
+    try {
+      const account = await loginAsDemoRole(roleId);
+      if (!account) {
+        setAuthFeedback({ tone: 'error', text: 'Could not start isolated demo session.' });
+        return;
+      }
+      setActiveRole(account.workspaceRole);
+      notify(`Demo Sandbox active: ${account.displayName} (${account.organizationName})`, 'success');
+      onComplete();
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
-  const handleDemoCredentialSubmit = (e: React.FormEvent) => {
+  const handleDemoCredentialSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = loginWithDemoCredentials(demoUsername, demoPasscode);
-    if (!res.ok || !res.account) {
-      setAuthFeedback({ tone: 'error', text: res.error || 'Invalid demo credentials.' });
-      return;
+    setAuthBusy(true);
+    setAuthFeedback(null);
+    try {
+      const res = await loginWithDemoCredentials(demoUsername, demoPasscode);
+      if (!res.ok || !res.account) {
+        setAuthFeedback({ tone: 'error', text: res.error || 'Invalid demo credentials.' });
+        return;
+      }
+      setActiveRole(res.account.workspaceRole);
+      notify(`Demo Sandbox active: ${res.account.displayName}`, 'success');
+      onComplete();
+    } finally {
+      setAuthBusy(false);
     }
-    setActiveRole(res.account.workspaceRole);
-    notify(`Demo Sandbox active: ${res.account.displayName}`, 'success');
-    onComplete();
   };
 
   const handleProfileSave = async (e: React.FormEvent) => {
@@ -405,13 +421,13 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                     Isolated Demo Sandbox — Zero Impact on Production Data
                   </p>
                   <p className="mt-1">
-                    Demo sessions use dedicated <span className="font-mono">X-INDIQ-Demo-Session</span> sandbox routing. They never modify persistent production holds, never dispatch external third-party webhooks, and can be reset in one click from the top banner.
+                    Demo sessions are issued server-side as short-lived signed tokens held only in memory. They stay strictly isolated inside the sandbox, never alter production records, never dispatch external webhooks, and can be reset in one click.
                   </p>
                 </div>
 
                 {/* Seeded Credential Login Form */}
                 <form
-                  onSubmit={handleDemoCredentialSubmit}
+                  onSubmit={(e) => void handleDemoCredentialSubmit(e)}
                   className="grid grid-cols-1 gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-4 sm:grid-cols-3 dark:border-zinc-800 dark:bg-[#09090B]"
                 >
                   <div>
@@ -427,11 +443,12 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-zinc-600 dark:text-zinc-400">
-                      Demo Passcode
+                      Optional Sandbox Passcode
                     </label>
                     <input
-                      type="text"
+                      type="password"
                       value={demoPasscode}
+                      placeholder="Leave blank if not required"
                       onChange={(e) => setDemoPasscode(e.target.value)}
                       className="mt-1 w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-zinc-700 dark:bg-zinc-900"
                     />
@@ -439,9 +456,10 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                   <div className="flex items-end">
                     <button
                       type="submit"
-                      className="w-full rounded-md bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-700 cursor-pointer"
+                      disabled={authBusy}
+                      className="w-full rounded-md bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-60 cursor-pointer"
                     >
-                      Sign In with Demo Credentials
+                      {authBusy ? 'Starting Session…' : 'Start Sandbox Session'}
                     </button>
                   </div>
                 </form>
@@ -475,14 +493,14 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
                             {acc.capabilitiesSummary}
                           </p>
                           <p className="mt-2 font-mono text-[10px] text-zinc-500">
-                            User: <span className="text-zinc-800 dark:text-zinc-200">{acc.username}</span> · Pass:{' '}
-                            <span className="text-zinc-800 dark:text-zinc-200">{acc.demoPasscode}</span>
+                            User: <span className="text-zinc-800 dark:text-zinc-200">{acc.username}</span> · Server-issued sandbox token
                           </p>
                         </div>
                         <button
                           type="button"
-                          onClick={() => handleLaunchDemoRole(acc.roleId)}
-                          className="mt-3 w-full rounded-md bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 dark:bg-[#B8F34A] dark:text-[#09090B] cursor-pointer"
+                          disabled={authBusy}
+                          onClick={() => void handleLaunchDemoRole(acc.roleId)}
+                          className="mt-3 w-full rounded-md bg-[#09090B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-60 dark:bg-[#B8F34A] dark:text-[#09090B] cursor-pointer"
                         >
                           {isCurrent ? 'Continue as Active Role' : 'Launch Sandbox Role'}
                         </button>

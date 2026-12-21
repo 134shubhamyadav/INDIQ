@@ -259,8 +259,6 @@ export function PublicLanding({
                   onChange={setQuery}
                   onSubmit={handleSearchSubmit}
                   placeholder="Search part number, bearing code, valve size, or breakdown part (e.g. 6205-2RS)..."
-                  shortcutHint="K"
-                  onShortcutClick={onOpenCommandPalette}
                   submitLabel="Find Spares"
                   ariaLabel="Search nearby industrial spare parts"
                 />

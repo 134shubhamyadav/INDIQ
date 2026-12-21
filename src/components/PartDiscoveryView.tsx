@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Award,
   Bookmark,
   BookmarkCheck,
   CheckCircle2,
@@ -12,7 +13,9 @@ import {
   MapPin,
   Ruler,
   Search,
+  ShieldCheck,
   ShoppingCart,
+  Star,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -111,6 +114,9 @@ export function PartDiscoveryView({
   const [sourceFilter, setSourceFilter] = useState<'all' | 'surplus' | 'dealers' | 'repair_shops'>(
     surplusOnlyDefault ? 'surplus' : 'all'
   );
+  const [isoOnly, setIsoOnly] = useState<boolean>(false);
+  const [minRating, setMinRating] = useState<number>(0);
+  const [sortBy, setSortBy] = useState<'relevance' | 'rating' | 'distance' | 'price'>('relevance');
   const [searching, setSearching] = useState(false);
 
   const [intent, setIntent] = useState<ParsedSearchIntent | null>(null);
@@ -161,6 +167,8 @@ export function PartDiscoveryView({
           inventory,
           parsedIntentOverride: parsedOverride,
           maxResults: 60,
+          isoCertifiedOnly: isoOnly,
+          minQualityRating: minRating,
         });
 
       if (activeQuery.trim().length > 0) {
@@ -173,6 +181,8 @@ export function PartDiscoveryView({
               category,
               district: effectiveNearbyOnly ? 'All' : district,
               maxResults: 60,
+              isoCertifiedOnly: isoOnly,
+              minQualityRating: minRating,
             }),
           });
           if (res.ok) {
@@ -202,13 +212,20 @@ export function PartDiscoveryView({
     return () => {
       cancelled = true;
     };
-  }, [activeQuery, department, category, district, effectiveNearbyOnly, lat, lng, catalogParts, suppliers, inventory]);
+  }, [activeQuery, department, category, district, effectiveNearbyOnly, lat, lng, catalogParts, suppliers, inventory, isoOnly, minRating]);
 
-  const matchesSourceFilter = (offer: NearbySupplierOffer) => {
-    if (surplusOnly || sourceFilter === 'surplus') return offer.isSurplus;
-    if (sourceFilter === 'dealers')
-      return offer.supplierType === 'authorized_dealer' || offer.supplierType === 'industrial_supplier';
-    if (sourceFilter === 'repair_shops') return offer.supplierType === 'repair_shop';
+  const matchesOfferFilter = (offer: NearbySupplierOffer) => {
+    if (surplusOnly || sourceFilter === 'surplus') {
+      if (!offer.isSurplus) return false;
+    }
+    if (sourceFilter === 'dealers') {
+      if (offer.supplierType !== 'authorized_dealer' && offer.supplierType !== 'industrial_supplier') return false;
+    }
+    if (sourceFilter === 'repair_shops') {
+      if (offer.supplierType !== 'repair_shop') return false;
+    }
+    if (isoOnly && !offer.isIsoCertified) return false;
+    if (minRating > 0 && (offer.qualityRating ?? 0) < minRating) return false;
     return true;
   };
 
@@ -216,20 +233,26 @@ export function PartDiscoveryView({
   const enrichedResults = useMemo(() => {
     return results
       .map((r) => {
-        const sourceMatched = r.nearbySuppliers.filter(matchesSourceFilter);
+        const sourceMatched = r.nearbySuppliers.filter(matchesOfferFilter);
         const withinRadius = sourceMatched.filter(
           (o) => o.distanceKm !== null && o.distanceKm <= radiusKm
         );
         const closestKm = sourceMatched[0]?.distanceKm ?? null;
+        const bestRating = sourceMatched.length > 0 ? Math.max(...sourceMatched.map((o) => o.qualityRating ?? 0)) : 0;
+        const hasIsoOffer = sourceMatched.some((o) => o.isIsoCertified);
+        const lowestPrice = sourceMatched.length > 0 ? Math.min(...sourceMatched.map((o) => o.unitPriceInr)) : r.part.referencePriceInr;
         return {
           ...r,
           sourceMatchedOffers: sourceMatched,
           radiusOffers: withinRadius,
           closestKm,
+          bestRating,
+          hasIsoOffer,
+          lowestPrice,
         };
       })
       .filter((r) => {
-        if (surplusOnly || sourceFilter !== 'all') {
+        if (surplusOnly || sourceFilter !== 'all' || isoOnly || minRating > 0) {
           if (r.sourceMatchedOffers.length === 0) return false;
         }
         if (effectiveNearbyOnly) {
@@ -238,12 +261,28 @@ export function PartDiscoveryView({
         return true;
       })
       .sort((a, b) => {
+        if (sortBy === 'rating') {
+          if (b.bestRating !== a.bestRating) {
+            return b.bestRating - a.bestRating;
+          }
+        } else if (sortBy === 'distance') {
+          return (a.closestKm ?? 9999) - (b.closestKm ?? 9999);
+        } else if (sortBy === 'price') {
+          return a.lowestPrice - b.lowestPrice;
+        }
+
+        if (isoOnly && a.hasIsoOffer !== b.hasIsoOffer) {
+          return a.hasIsoOffer ? -1 : 1;
+        }
         if (activeQuery.trim() && b.matchPercentage !== a.matchPercentage) {
           return b.matchPercentage - a.matchPercentage;
         }
+        if (a.hasIsoOffer !== b.hasIsoOffer) {
+          return a.hasIsoOffer ? -1 : 1;
+        }
         return (a.closestKm ?? 9999) - (b.closestKm ?? 9999);
       });
-  }, [results, radiusKm, effectiveNearbyOnly, surplusOnly, sourceFilter, activeQuery]);
+  }, [results, radiusKm, effectiveNearbyOnly, surplusOnly, sourceFilter, isoOnly, minRating, sortBy, activeQuery]);
 
   // Calculate unique sellers inside the current radius (or statewide across all 36 districts)
   const nearbySellerCount = useMemo(() => {
@@ -259,11 +298,11 @@ export function PartDiscoveryView({
   // Nearest expansion suggestion if strict radius yields 0 items
   const closestAvailableKm = useMemo(() => {
     const distances = results
-      .map((r) => r.nearbySuppliers.filter(matchesSourceFilter)[0]?.distanceKm)
+      .map((r) => r.nearbySuppliers.filter(matchesOfferFilter)[0]?.distanceKm)
       .filter((d): d is number => typeof d === 'number');
     if (distances.length === 0) return null;
     return Math.min(...distances);
-  }, [results, surplusOnly, sourceFilter]);
+  }, [results, surplusOnly, sourceFilter, isoOnly, minRating]);
 
   const activeDepartmentInfo = PLANT_DEPARTMENT_META.find((d) => d.id === department);
 
@@ -453,6 +492,84 @@ export function PartDiscoveryView({
           </span>
         </div>
 
+        {/* Supplier Quality, Reliability & ISO Certification Filter Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs bg-white dark:bg-[#111317] p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-800">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Prioritize ISO Certified Vendors Button */}
+            <button
+              type="button"
+              onClick={() => setIsoOnly((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                isoOnly
+                  ? 'border-[#09090B] dark:border-[#B8F34A] bg-[#09090B] text-[#F4F4F2] dark:bg-[#B8F34A] dark:text-[#09090B]'
+                  : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#18181B] text-zinc-700 dark:text-zinc-300 hover:border-zinc-400 dark:hover:border-zinc-600'
+              }`}
+            >
+              <ShieldCheck className={`w-3.5 h-3.5 ${isoOnly ? 'text-[#B8F34A] dark:text-[#09090B]' : 'text-emerald-600 dark:text-[#B8F34A]'}`} />
+              <span>Prioritize ISO Certified Vendors</span>
+              {isoOnly && <span className="text-[10px] opacity-80">· Active</span>}
+            </button>
+
+            {/* Minimum Quality & Reliability Rating Segmented Filter */}
+            <div className="inline-flex items-center rounded-lg border border-zinc-200 dark:border-zinc-800 overflow-hidden bg-zinc-50 dark:bg-[#18181B]">
+              <span className="px-2.5 py-1.5 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 border-r border-zinc-200 dark:border-zinc-800 flex items-center gap-1 shrink-0">
+                <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
+                Reliability:
+              </span>
+              {(
+                [
+                  [0, 'All Ratings'],
+                  [4.5, '4.5+ ★ High Reliability'],
+                  [4.8, '4.8+ ★ Top Tier'],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setMinRating(val)}
+                  className={`px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                    minRating === val
+                      ? 'bg-[#09090B] text-[#F4F4F2] dark:bg-[#B8F34A] dark:text-[#09090B] font-semibold'
+                      : 'text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Sort Order Selector */}
+            <div className="inline-flex items-center gap-1.5 text-xs">
+              <span className="text-zinc-500 dark:text-zinc-400">Sort:</span>
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as 'relevance' | 'rating' | 'distance' | 'price')}
+                aria-label="Sort parts and suppliers"
+                className="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#18181B] text-xs font-medium text-[#09090B] dark:text-[#F4F4F2] focus:outline-none focus:border-[#09090B] dark:focus:border-[#B8F34A] cursor-pointer"
+              >
+                <option value="relevance">Best Fit Match</option>
+                <option value="rating">Highest Supplier Rating</option>
+                <option value="distance">Nearest Distance</option>
+                <option value="price">Lowest Price</option>
+              </select>
+            </div>
+          </div>
+
+          {(isoOnly || minRating > 0 || sortBy !== 'relevance') && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsoOnly(false);
+                setMinRating(0);
+                setSortBy('relevance');
+              }}
+              className="text-xs text-zinc-500 dark:text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400 underline cursor-pointer whitespace-nowrap"
+            >
+              Reset Quality Filters
+            </button>
+          )}
+        </div>
+
         {/* Clean Detected Spec Summary (when searching) */}
         {intent && activeQuery.trim().length > 0 && (
           <div className="px-4 py-3 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 text-xs flex flex-wrap items-center gap-x-5 gap-y-1.5 text-zinc-600 dark:text-zinc-400">
@@ -523,6 +640,9 @@ export function PartDiscoveryView({
                 setCategory('All');
                 setSourceFilter('all');
                 setSurplusOnly(false);
+                setIsoOnly(false);
+                setMinRating(0);
+                setSortBy('relevance');
                 setRadiusKm(50);
               }}
               className="px-4 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 text-sm font-semibold text-zinc-600 dark:text-zinc-300 cursor-pointer"
@@ -594,6 +714,17 @@ export function PartDiscoveryView({
                         <div className="text-zinc-700 dark:text-zinc-300 font-mono text-[11px] leading-relaxed">
                           {part.fitmentChecklist.slice(0, 3).join(' · ')}
                         </div>
+                      </div>
+                    )}
+
+                    {/* ISO Certification & Top Vendor Trust Indicator */}
+                    {res.hasIsoOffer && (
+                      <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800/80 flex items-center gap-1.5 text-xs text-emerald-700 dark:text-[#B8F34A] font-medium">
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          ISO certified vendor stocked
+                          {res.bestRating >= 4.5 ? ` · Rated ${res.bestRating.toFixed(1)} ★` : ''}
+                        </span>
                       </div>
                     )}
 
@@ -750,6 +881,37 @@ export function PartDiscoveryView({
                                   {etaMins !== null && (
                                     <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
                                       <Clock className="w-3 h-3" /> ~{etaMins}m
+                                    </span>
+                                  )}
+                                </div>
+                                <div
+                                  className="flex flex-wrap items-center gap-x-2 text-[11px]"
+                                  title={
+                                    offer.isDemo
+                                      ? 'Simulated demo supplier metrics — not real certified audit scores.'
+                                      : 'Supplier quality and certification record.'
+                                  }
+                                >
+                                  <span className="font-semibold text-amber-700 dark:text-amber-400 flex items-center gap-0.5 font-mono tabular-nums">
+                                    <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                    {(offer.qualityRating ?? 4.5).toFixed(1)}
+                                  </span>
+                                  <span className="text-zinc-400">·</span>
+                                  <span className="font-mono text-zinc-600 dark:text-zinc-300 tabular-nums">
+                                    {offer.onTimeDeliveryRate ?? 95}% on-time
+                                  </span>
+                                  {offer.isIsoCertified && (
+                                    <>
+                                      <span className="text-zinc-400">·</span>
+                                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-[#B8F34A] font-medium font-mono text-[10px]">
+                                        <ShieldCheck className="w-3 h-3 shrink-0" />
+                                        {offer.isoCertifications?.[0] ?? 'ISO 9001:2015'}
+                                      </span>
+                                    </>
+                                  )}
+                                  {offer.isDemo && (
+                                    <span className="font-mono text-[9px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
+                                      [Simulated demo metric]
                                     </span>
                                   )}
                                 </div>

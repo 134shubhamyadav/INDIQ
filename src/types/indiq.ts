@@ -228,6 +228,11 @@ export interface SupplierProfile {
   lastVerifiedDate: string;
   sharesSurplusInventory: boolean;
   responseTimeHours: number;
+  qualityRating: number;
+  ratingCount: number;
+  onTimeDeliveryRate: number;
+  isoCertifications: string[];
+  isIsoCertified: boolean;
   isDemo: boolean;
 }
 
@@ -283,6 +288,42 @@ export type CompatibilityConfidence =
   | 'functional_alternative_review'
   | 'partial_spec_match';
 
+export type CompatibilityClassification =
+  | 'exact_match'
+  | 'exact_model_match'
+  | 'compatible_dimensional_match'
+  | 'functional_alternative'
+  | 'partial_review_required'
+  | 'incompatible';
+
+export type SpecFieldStatus = 'explicit' | 'inferred' | 'missing' | 'conflicting';
+
+export type SpecFieldSource =
+  | 'user_input'
+  | 'text_parser'
+  | 'pdf_parser'
+  | 'image_parser'
+  | 'engineering_rule'
+  | 'ai_extraction'
+  | 'user_edited';
+
+export interface SpecFieldEntry {
+  field: string;
+  label: string;
+  value: string | null;
+  status: SpecFieldStatus;
+  source: SpecFieldSource;
+  confidence: number;
+  note?: string;
+}
+
+export interface SpecConflictItem {
+  field: string;
+  label: string;
+  values: string[];
+  reason: string;
+}
+
 export interface MatchBreakdownItem {
   attribute: string;
   requested?: string;
@@ -308,6 +349,22 @@ export interface NearbySupplierOffer {
   lastConfirmedAt: string;
   freshnessLabel: string;
   freshnessState?: StockFreshnessState;
+  qualityRating: number;
+  ratingCount: number;
+  onTimeDeliveryRate: number;
+  isoCertifications: string[];
+  isIsoCertified: boolean;
+  isDemoSimulatedMetric?: boolean;
+  provenanceTier?:
+    | 'verified_company'
+    | 'verified_supplier'
+    | 'supplier_confirmed_inventory'
+    | 'unverified_directory'
+    | 'synthetic_demo_supplier'
+    | 'synthetic_demo_inventory'
+    | 'reference_catalog';
+  rankingScore?: number;
+  rankingReasons?: string[];
   isDemo: boolean;
 }
 
@@ -316,6 +373,14 @@ export interface PartMatchResult {
   matchPercentage: number;
   matchStage: string;
   compatibilityConfidence: CompatibilityConfidence;
+  compatibilityClassification?: CompatibilityClassification;
+  safeToInstall?: boolean;
+  requiresHumanVerification?: boolean;
+  confidenceBasis?: string;
+  rejectionReasons?: string[];
+  conflictingSpecs?: string[];
+  textSimilarityScore?: number;
+  engineeringScore?: number;
   matchingSpecs: MatchBreakdownItem[];
   differences: MatchBreakdownItem[];
   missingInfo: string[];
@@ -366,6 +431,13 @@ export interface RfqRecord {
   createdAt: string;
   updatedAt: string;
   isDemo?: boolean;
+  auditTrail?: ProcurementAuditEvent[];
+}
+
+export interface ProcurementAuditEvent {
+  at: string;
+  actor: string;
+  event: string;
 }
 
 export type SupplierAvailabilityConfirmation =
@@ -399,6 +471,7 @@ export interface QuotationRecord {
   createdAt: string;
   updatedAt: string;
   isDemo?: boolean;
+  auditTrail?: ProcurementAuditEvent[];
 }
 
 export interface ProcurementOrder {
@@ -421,6 +494,7 @@ export interface ProcurementOrder {
   createdAt: string;
   updatedAt: string;
   isDemo?: boolean;
+  auditTrail?: ProcurementAuditEvent[];
 }
 
 export interface SurplusRequestRecord {
@@ -498,11 +572,17 @@ export interface ExtractedSpecProfile {
   warnings: string[];
   extractionMethod:
     | 'gemini-multimodal-pdf'
+    | 'gemini-multimodal-image'
     | 'gemini-text'
     | 'local-pdf-deterministic'
+    | 'local-image-deterministic'
     | 'local-text-deterministic';
   rawExcerpt: string;
   synthesizedQuery: string;
+  specEntries?: SpecFieldEntry[];
+  conflicts?: SpecConflictItem[];
+  missingCriticalSpecs?: string[];
+  extractionConfidence?: number;
 }
 
 export type UrgentWebhookChannel =
