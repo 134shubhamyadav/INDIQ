@@ -14,7 +14,7 @@ export interface ReconciliationAuditRuleSummary {
 }
 
 /**
- * Transparent INDIQ 2.0 Data Quality Reconciliation Audit Log.
+ * Transparent INDIQ Data Quality Reconciliation Audit Log.
  * Documents every systematic assumption removed across the 397 bundled Maharashtra company records.
  */
 export const COMPANY_RECONCILIATION_RULES: ReconciliationAuditRuleSummary[] = [

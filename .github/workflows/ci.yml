@@ -1,4 +1,4 @@
-name: INDIQ 2.0 CI Pipeline
+name: INDIQ CI Pipeline
 
 on:
   push:

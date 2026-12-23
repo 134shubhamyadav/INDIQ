@@ -1,4 +1,4 @@
-# INDIQ 2.0 — Multi-Stage Production Dockerfile
+# INDIQ — Multi-Stage Production Dockerfile
 # Stage 1: Install dependencies & build Vite production assets
 FROM node:22-alpine AS builder
 

@@ -1,8 +1,8 @@
-# INDIQ 2.0 Architecture
+# INDIQ Architecture
 
 ## Overview
 
-INDIQ 2.0 is a full-stack TypeScript application running **React 19 + Vite** on the client and **Express (`server.ts`)** on the server, backed by **Firebase Authentication / Cloud Firestore** for authenticated production workspaces and an isolated in-memory **Demo Sandbox** for evaluator walkthroughs.
+INDIQ is a full-stack TypeScript application running **React 19 + Vite** on the client and **Express (`server.ts`)** on the server, backed by **Firebase Authentication / Cloud Firestore** for authenticated production workspaces and an isolated in-memory **Demo Sandbox** for evaluator walkthroughs.
 
 ```
 Client (React 19 + Tailwind CSS + MapLibre GL + Three.js)

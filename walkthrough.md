@@ -1,8 +1,8 @@
-# INDIQ 2.0 Transformation Walkthrough
+# INDIQ Transformation Walkthrough
 
 ## Overview
 
-This walkthrough summarizes the Round 2 engineering, data-credibility, security hardening, and flagship LineDown Intelligence workflow upgrades implemented on top of the existing INDIQ 2.0 repository.
+This walkthrough summarizes the engineering, data-credibility, security hardening, and flagship LineDown Intelligence workflow upgrades implemented across the INDIQ repository.
 
 ### What Was Delivered
 

@@ -1,4 +1,4 @@
-# INDIQ 2.0 Data Provenance Taxonomy
+# INDIQ Data Provenance Taxonomy
 
 Every supplier, company profile, catalog item, and inventory record in INDIQ is classified into one of seven explicit provenance tiers defined in `src/lib/dataProvenance.ts`:
 
