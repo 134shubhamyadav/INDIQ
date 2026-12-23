@@ -18,12 +18,20 @@ import { buildTrustMeshFromResource } from '../src/lib/trustMeshEngine';
 import { runUnifiedNetworkSearch } from '../src/lib/unifiedSearchEngine';
 import type {
   CompanyResourceProfile,
+  IndiqModuleId,
   LogisticsFleetListing,
   RepairServiceRequest,
   ServiceQuoteRecord,
   ServiceRfqRecord,
   SurplusExchangeItem,
 } from '../src/types/network';
+import { extractModuleCandidateFeatures } from '../src/lib/mlFeatures';
+import { mlEventStore, pseudonymizeActorId } from './mlEventStore';
+import {
+  probeFastApiMlHealth,
+  rankWithOptionalMlGateway,
+  type MlGatewayCandidateInput,
+} from './mlGateway';
 
 export interface NetworkOpsAuthDeps {
   requireVerifiedUserOrDemo: express.RequestHandler;
@@ -191,24 +199,18 @@ function resolveClusterCoords(district: string, areaName: string): { lat: number
   return { lat: 18.6279, lng: 73.8442 };
 }
 
-async function queryOptionalMlService(payload: Record<string, unknown>): Promise<Record<string, unknown> | null> {
-  const mlUrl = (process.env.ML_SERVICE_URL || '').trim().replace(/\/+$/, '');
-  if (!mlUrl) return null;
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 1600);
-    const res = await fetch(`${mlUrl}/rank`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: ctrl.signal,
-    });
-    clearTimeout(timer);
-    if (!res.ok) return null;
-    return (await res.json()) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
+function reorderByIds<T>(
+  items: T[],
+  orderedIds: string[],
+  getId: (item: T) => string
+): T[] {
+  const rankMap = new Map<string, number>();
+  orderedIds.forEach((id, idx) => rankMap.set(id, idx));
+  return [...items].sort((a, b) => {
+    const ra = rankMap.get(getId(a)) ?? Number.MAX_SAFE_INTEGER;
+    const rb = rankMap.get(getId(b)) ?? Number.MAX_SAFE_INTEGER;
+    return ra - rb;
+  });
 }
 
 export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
@@ -241,12 +243,20 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
       ? [...live.logisticsListings, ...demoState.logisticsListings]
       : live.logisticsListings;
 
+    const mlHealth = await probeFastApiMlHealth();
+    const mlServiceStatus = !mlHealth.configured
+      ? 'deterministic_typescript_fallback'
+      : mlHealth.reachable && mlHealth.weightsLoaded
+        ? 'fastapi_ml_ready'
+        : mlHealth.reachable
+          ? mlHealth.honestStatus
+          : 'fastapi_unreachable_fallback';
+
     res.json({
       demoSandbox: caller.isDemoSession,
-      mlServiceConfigured: Boolean(process.env.ML_SERVICE_URL?.trim()),
-      mlServiceStatus: process.env.ML_SERVICE_URL?.trim()
-        ? 'external_fastapi_configured'
-        : 'deterministic_typescript_fallback',
+      mlServiceConfigured: mlHealth.configured,
+      mlWeightsLoaded: mlHealth.weightsLoaded,
+      mlServiceStatus,
       counts: {
         resources: resources.length,
         realResources: live.resources.length,
@@ -272,15 +282,9 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
       return;
     }
 
-    const resources = caller.isDemoSession
-      ? [...persistentState.resources, ...demoState.resources]
-      : [...persistentState.resources, ...demoState.resources];
-    const surplusItems = caller.isDemoSession
-      ? [...persistentState.surplusItems, ...demoState.surplusItems]
-      : [...persistentState.surplusItems, ...demoState.surplusItems];
-    const logisticsListings = caller.isDemoSession
-      ? [...persistentState.logisticsListings, ...demoState.logisticsListings]
-      : [...persistentState.logisticsListings, ...demoState.logisticsListings];
+    const resources = [...persistentState.resources, ...demoState.resources];
+    const surplusItems = [...persistentState.surplusItems, ...demoState.surplusItems];
+    const logisticsListings = [...persistentState.logisticsListings, ...demoState.logisticsListings];
 
     const result = runUnifiedNetworkSearch(query, {
       resources,
@@ -288,17 +292,153 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
       logisticsListings,
     });
 
-    const mlRemote = await queryOptionalMlService({ query, module: result.detection.primaryModule });
-    if (mlRemote) {
-      result.mlBackendUsed = 'fastapi_ml';
+    const primaryMod: IndiqModuleId = result.detection.primaryModule;
+    let gatewayCandidates: MlGatewayCandidateInput[] = [];
+
+    if (primaryMod === 'capacityx' || primaryMod === 'jobbridge') {
+      gatewayCandidates = result.capacityMatches.slice(0, 30).map((m) => ({
+        candidateId: m.provider.id,
+        eligible: m.eligible,
+        deterministicScore: m.score,
+        textSummary: `${m.provider.companyName} ${m.matchedProcesses.join(' ')} ${m.matchedMaterials.join(' ')} ${m.provider.district}`,
+        features: extractModuleCandidateFeatures(primaryMod, {
+          candidateId: m.provider.id,
+          eligible: m.eligible,
+          deterministicScore: m.score,
+          distanceKm: m.distanceKm,
+          verifiedIdentity: true,
+          gstVerified: m.provider.gstVerified,
+          certificationsCount: m.provider.certifications.length,
+          weeklyAvailableHours: m.provider.weeklyAvailableMachineHours,
+          toleranceMarginMm: m.provider.tightestToleranceMm,
+          leadTimeDays: m.provider.typicalLeadTimeDays,
+          isNewSupplier: true,
+        }),
+      }));
+    } else if (primaryMod === 'surplusx') {
+      gatewayCandidates = result.surplusMatches.slice(0, 30).map((item, idx) => ({
+        candidateId: item.id,
+        eligible: item.status === 'available',
+        deterministicScore: Math.max(50, 95 - idx * 5),
+        textSummary: `${item.title} ${item.partNumberOrGrade} ${item.materialOrSpec} ${item.district}`,
+        features: extractModuleCandidateFeatures('surplusx', {
+          candidateId: item.id,
+          eligible: item.status === 'available',
+          deterministicScore: Math.max(50, 95 - idx * 5),
+          priceRatio: item.originalReferencePriceInr
+            ? item.askingPriceInr / item.originalReferencePriceInr
+            : 1,
+          verifiedIdentity: true,
+          isNewSupplier: true,
+        }),
+      }));
+    } else if (primaryMod === 'loadmesh') {
+      gatewayCandidates = result.logisticsMatches.slice(0, 30).map((m) => ({
+        candidateId: m.listing.id,
+        eligible: m.eligible,
+        deterministicScore: m.score,
+        distanceKm: m.estimatedRouteDistanceKm,
+        textSummary: `${m.listing.providerName} ${m.listing.originCorridor} ${m.listing.destinationCorridor}`,
+        features: extractModuleCandidateFeatures('loadmesh', {
+          candidateId: m.listing.id,
+          eligible: m.eligible,
+          deterministicScore: m.score,
+          distanceKm: m.estimatedRouteDistanceKm,
+          isReturnLoad: m.listing.isReturnLoadAvailable,
+          payloadUtilizationRatio: m.listing.spareCapacityPercent
+            ? m.listing.spareCapacityPercent / 100
+            : 0.5,
+          isNewSupplier: true,
+        }),
+      }));
+    } else if (primaryMod === 'servicegraph' && result.repairAdvice) {
+      gatewayCandidates = result.repairAdvice.matchedProviders.slice(0, 25).map((m) => ({
+        candidateId: m.provider.id,
+        eligible: true,
+        deterministicScore: m.score,
+        textSummary: `${m.provider.companyName} ${m.provider.repairCategories.join(' ')} ${m.provider.district}`,
+        features: extractModuleCandidateFeatures('servicegraph', {
+          candidateId: m.provider.id,
+          eligible: true,
+          deterministicScore: m.score,
+          distanceKm: m.distanceKm,
+          gstVerified: m.provider.gstVerified,
+          certificationsCount: m.provider.certifications.length,
+          leadTimeDays: m.provider.responseSlaHours ? m.provider.responseSlaHours / 24 : 1,
+          isNewSupplier: true,
+        }),
+      }));
     }
+
+    const mlRank = await rankWithOptionalMlGateway({
+      module: primaryMod,
+      query,
+      candidates: gatewayCandidates,
+    });
+
+    // CRITICAL: Only mark `fastapi_ml` when FastAPI returned verified, loaded model weights
+    result.mlBackendUsed = mlRank.backendUsed;
+    if (mlRank.backendUsed === 'fastapi_ml' && mlRank.orderedCandidateIds.length > 0) {
+      if (primaryMod === 'capacityx' || primaryMod === 'jobbridge') {
+        result.capacityMatches = reorderByIds(
+          result.capacityMatches,
+          mlRank.orderedCandidateIds,
+          (m) => m.provider.id
+        );
+      } else if (primaryMod === 'surplusx') {
+        result.surplusMatches = reorderByIds(
+          result.surplusMatches,
+          mlRank.orderedCandidateIds,
+          (item) => item.id
+        );
+      } else if (primaryMod === 'loadmesh') {
+        result.logisticsMatches = reorderByIds(
+          result.logisticsMatches,
+          mlRank.orderedCandidateIds,
+          (m) => m.listing.id
+        );
+      } else if (primaryMod === 'servicegraph' && result.repairAdvice) {
+        result.repairAdvice.matchedProviders = reorderByIds(
+          result.repairAdvice.matchedProviders,
+          mlRank.orderedCandidateIds,
+          (m) => m.provider.id
+        );
+      }
+    }
+
+    const searchId = `srch-${Date.now()}-${crypto.randomInt(100, 999)}`;
+    const topCandidate = gatewayCandidates[0];
+    mlEventStore.recordEvent({
+      eventCategory: 'search',
+      eventType: 'unified_search',
+      module: primaryMod,
+      actorPseudoId: pseudonymizeActorId(caller.uid),
+      groupId: searchId,
+      searchId,
+      querySanitized: query,
+      district: result.detection.detectedLocation?.district ?? null,
+      candidateIds: gatewayCandidates.slice(0, 10).map((c) => c.candidateId),
+      candidateRankings: gatewayCandidates.slice(0, 10).map((c, idx) => ({
+        candidateId: c.candidateId,
+        rank: idx + 1,
+        eligible: c.eligible,
+        deterministicScore: c.deterministicScore,
+        mlScore: mlRank.mlScoresByCandidate[c.candidateId] ?? null,
+      })),
+      features: topCandidate?.features,
+      outcomeStatus: 'pending_outcome',
+      backendUsed: mlRank.backendUsed,
+      fallbackReason: mlRank.fallbackReason,
+      latencyMs: mlRank.latencyMs,
+      isDemo: caller.isDemoSession,
+    });
 
     const store = getStore(caller.isDemoSession);
     store.mlEvents = [
       {
         id: `mle-${Date.now()}-${crypto.randomInt(100, 999)}`,
         eventType: 'unified_search' as const,
-        module: result.detection.primaryModule,
+        module: primaryMod,
         queryPreview: query.slice(0, 120),
         district: result.detection.detectedLocation?.district,
         resultCount:
@@ -314,7 +454,16 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
     ].slice(0, 250);
     persistIfLive(caller.isDemoSession);
 
-    res.json({ ...result, mlRemoteNote: mlRemote ?? null });
+    res.json({
+      ...result,
+      mlMetadata: {
+        backendUsed: mlRank.backendUsed,
+        modelVersion: mlRank.modelVersion,
+        fallbackReason: mlRank.fallbackReason,
+        latencyMs: mlRank.latencyMs,
+        explanationsByCandidate: mlRank.explanationsByCandidate,
+      },
+    });
   });
 
   router.post('/capabilities', deps.requireVerifiedUserOrDemo, (req, res) => {
@@ -379,12 +528,47 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
 
   router.post('/capabilities/match', async (req, res) => {
     const caller = await deps.resolveOptionalAuth(req);
-    const pool = [
-      ...persistentState.resources,
-      ...demoState.resources,
-    ];
-    const matches = matchManufacturingCapabilities(pool, req.body || {});
-    res.json({ matches, demoSandbox: caller.isDemoSession });
+    const pool = [...persistentState.resources, ...demoState.resources];
+    const rawMatches = matchManufacturingCapabilities(pool, req.body || {});
+    const moduleMode = req.body?.moduleMode === 'jobbridge' ? 'jobbridge' : 'capacityx';
+
+    const gatewayCandidates: MlGatewayCandidateInput[] = rawMatches.slice(0, 30).map((m) => ({
+      candidateId: m.provider.id,
+      eligible: m.eligible,
+      deterministicScore: m.score,
+      textSummary: `${m.provider.companyName} ${m.matchedProcesses.join(' ')} ${m.matchedMaterials.join(' ')}`,
+      features: extractModuleCandidateFeatures(moduleMode, {
+        candidateId: m.provider.id,
+        eligible: m.eligible,
+        deterministicScore: m.score,
+        distanceKm: m.distanceKm,
+        verifiedIdentity: true,
+        gstVerified: m.provider.gstVerified,
+        certificationsCount: m.provider.certifications.length,
+        weeklyAvailableHours: m.provider.weeklyAvailableMachineHours,
+        toleranceMarginMm: m.provider.tightestToleranceMm,
+        leadTimeDays: m.provider.typicalLeadTimeDays,
+        isNewSupplier: true,
+      }),
+    }));
+
+    const mlRank = await rankWithOptionalMlGateway({
+      module: moduleMode,
+      query: `${String(req.body?.processId || '')} ${String(req.body?.materialId || '')}`.trim() || moduleMode,
+      candidates: gatewayCandidates,
+    });
+
+    const matches =
+      mlRank.backendUsed === 'fastapi_ml'
+        ? reorderByIds(rawMatches, mlRank.orderedCandidateIds, (m) => m.provider.id)
+        : rawMatches;
+
+    res.json({
+      matches,
+      mlBackendUsed: mlRank.backendUsed,
+      mlExplanations: mlRank.explanationsByCandidate,
+      demoSandbox: caller.isDemoSession,
+    });
   });
 
   router.post('/surplus', deps.requireVerifiedUserOrDemo, (req, res) => {
@@ -445,7 +629,41 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
       explicitCategory: req.body?.explicitCategory,
       district: req.body?.district,
     });
-    res.json({ advice, demoSandbox: caller.isDemoSession });
+
+    const gatewayCandidates: MlGatewayCandidateInput[] = advice.matchedProviders.slice(0, 25).map((m) => ({
+      candidateId: m.provider.id,
+      eligible: true,
+      deterministicScore: m.score,
+      textSummary: `${m.provider.companyName} ${m.provider.repairCategories.join(' ')}`,
+      features: extractModuleCandidateFeatures('servicegraph', {
+        candidateId: m.provider.id,
+        eligible: true,
+        deterministicScore: m.score,
+        distanceKm: m.distanceKm,
+        gstVerified: m.provider.gstVerified,
+        certificationsCount: m.provider.certifications.length,
+        leadTimeDays: m.provider.responseSlaHours ? m.provider.responseSlaHours / 24 : 1,
+        isNewSupplier: true,
+      }),
+    }));
+    const mlRank = await rankWithOptionalMlGateway({
+      module: 'servicegraph',
+      query: symptomText,
+      candidates: gatewayCandidates,
+    });
+    if (mlRank.backendUsed === 'fastapi_ml') {
+      advice.matchedProviders = reorderByIds(
+        advice.matchedProviders,
+        mlRank.orderedCandidateIds,
+        (m) => m.provider.id
+      );
+    }
+
+    res.json({
+      advice,
+      mlBackendUsed: mlRank.backendUsed,
+      demoSandbox: caller.isDemoSession,
+    });
   });
 
   router.post('/repairs', deps.requireVerifiedUserOrDemo, (req, res) => {
@@ -493,6 +711,29 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
     const store = getStore(isDemo);
     store.repairRequests = [repairRequest, ...store.repairRequests].slice(0, 200);
     persistIfLive(isDemo);
+
+    mlEventStore.recordEvent({
+      eventCategory: 'rfq',
+      eventType: 'repair_request_submitted',
+      module: 'servicegraph',
+      actorPseudoId: pseudonymizeActorId(authUser.uid),
+      groupId: repairRequest.id,
+      rfqId: repairRequest.id,
+      querySanitized: d.symptomNotes,
+      district: d.district,
+      candidateIds: repairRequest.targetProviderIds,
+      features: extractModuleCandidateFeatures('servicegraph', {
+        candidateId: repairRequest.targetProviderIds[0] || repairRequest.id,
+        eligible: true,
+        deterministicScore: advice.matchedProviders[0]?.score ?? 65,
+        distanceKm: advice.matchedProviders[0]?.distanceKm ?? null,
+        isNewSupplier: true,
+      }),
+      outcomeStatus: 'pending_outcome',
+      backendUsed: 'deterministic_ts',
+      isDemo,
+    });
+
     res.status(201).json({ repairRequest, advice, demoSandbox: isDemo });
   });
 
@@ -535,8 +776,41 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
   router.post('/logistics/match', async (req, res) => {
     const caller = await deps.resolveOptionalAuth(req);
     const pool = [...persistentState.logisticsListings, ...demoState.logisticsListings];
-    const matches = matchLogisticsCapacity(pool, req.body || {});
-    res.json({ matches, demoSandbox: caller.isDemoSession });
+    const rawMatches = matchLogisticsCapacity(pool, req.body || {});
+    const gatewayCandidates: MlGatewayCandidateInput[] = rawMatches.slice(0, 30).map((m) => ({
+      candidateId: m.listing.id,
+      eligible: m.eligible,
+      deterministicScore: m.score,
+      textSummary: `${m.listing.providerName} ${m.listing.originCorridor} ${m.listing.destinationCorridor}`,
+      features: extractModuleCandidateFeatures('loadmesh', {
+        candidateId: m.listing.id,
+        eligible: m.eligible,
+        deterministicScore: m.score,
+        distanceKm: m.estimatedRouteDistanceKm,
+        isReturnLoad: m.listing.isReturnLoadAvailable,
+        payloadUtilizationRatio: m.listing.spareCapacityPercent
+          ? m.listing.spareCapacityPercent / 100
+          : 0.5,
+        isNewSupplier: true,
+      }),
+    }));
+
+    const mlRank = await rankWithOptionalMlGateway({
+      module: 'loadmesh',
+      query: `${String(req.body?.origin || '')} to ${String(req.body?.destination || '')}`.trim() || 'freight',
+      candidates: gatewayCandidates,
+    });
+    const matches =
+      mlRank.backendUsed === 'fastapi_ml'
+        ? reorderByIds(rawMatches, mlRank.orderedCandidateIds, (m) => m.listing.id)
+        : rawMatches;
+
+    res.json({
+      matches,
+      mlBackendUsed: mlRank.backendUsed,
+      mlExplanations: mlRank.explanationsByCandidate,
+      demoSandbox: caller.isDemoSession,
+    });
   });
 
   router.post('/rfqs', deps.requireVerifiedUserOrDemo, (req, res) => {
@@ -556,6 +830,14 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
       job_work: 'JOB',
       repair: 'REP',
       logistics: 'LOG',
+    };
+    const moduleMap: Record<typeof d.module, IndiqModuleId> = {
+      part: 'partdna',
+      manufacturing: 'capacityx',
+      surplus: 'surplusx',
+      job_work: 'jobbridge',
+      repair: 'servicegraph',
+      logistics: 'loadmesh',
     };
 
     const rfq: ServiceRfqRecord = {
@@ -583,6 +865,29 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
     const store = getStore(isDemo);
     store.serviceRfqs = [rfq, ...store.serviceRfqs].slice(0, 250);
     persistIfLive(isDemo);
+
+    const modId = moduleMap[d.module];
+    mlEventStore.recordEvent({
+      eventCategory: 'rfq',
+      eventType: 'service_rfq_created',
+      module: modId,
+      actorPseudoId: pseudonymizeActorId(authUser.uid),
+      groupId: rfq.id,
+      rfqId: rfq.id,
+      querySanitized: d.title,
+      district: d.targetDistrict,
+      candidateIds: d.targetProviderIds,
+      features: extractModuleCandidateFeatures(modId, {
+        candidateId: d.targetProviderIds[0] || rfq.id,
+        eligible: true,
+        deterministicScore: 70,
+        isNewSupplier: true,
+      }),
+      outcomeStatus: 'pending_outcome',
+      backendUsed: 'deterministic_ts',
+      isDemo,
+    });
+
     res.status(201).json({ rfq, demoSandbox: isDemo });
   });
 
@@ -622,6 +927,38 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
     rfq.updatedAt = now;
     store.serviceQuotes = [quote, ...store.serviceQuotes].slice(0, 250);
     persistIfLive(isDemo);
+
+    const moduleMap: Record<ServiceRfqRecord['module'], IndiqModuleId> = {
+      part: 'partdna',
+      manufacturing: 'capacityx',
+      surplus: 'surplusx',
+      job_work: 'jobbridge',
+      repair: 'servicegraph',
+      logistics: 'loadmesh',
+    };
+    const modId = moduleMap[rfq.module];
+    mlEventStore.recordEvent({
+      eventCategory: 'quotation',
+      eventType: 'service_quote_submitted',
+      module: modId,
+      actorPseudoId: pseudonymizeActorId(authUser.uid),
+      groupId: rfq.id,
+      rfqId: rfq.id,
+      supplierId: d.providerId,
+      district: rfq.targetDistrict,
+      features: extractModuleCandidateFeatures(modId, {
+        candidateId: d.providerId,
+        eligible: true,
+        deterministicScore: 78,
+        verifiedIdentity: true,
+        isNewSupplier: true,
+      }),
+      outcomeStatus: 'pending_outcome',
+      numericOutcome: d.quotedPriceInr,
+      backendUsed: 'deterministic_ts',
+      isDemo,
+    });
+
     res.status(201).json({ quote, rfq, demoSandbox: isDemo });
   });
 
@@ -648,7 +985,73 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
     quote.updatedAt = now;
     rfq.status = 'accepted';
     rfq.updatedAt = now;
+
+    // Label competing submitted quotes on the same RFQ explicitly as not selected
+    const competingDeclined = store.serviceQuotes.filter(
+      (q) => q.rfqId === rfq.id && q.id !== quote.id && q.status === 'submitted'
+    );
+    for (const comp of competingDeclined) {
+      comp.status = 'rejected';
+      comp.updatedAt = now;
+    }
+
     persistIfLive(isDemo);
+
+    const moduleMap: Record<ServiceRfqRecord['module'], IndiqModuleId> = {
+      part: 'partdna',
+      manufacturing: 'capacityx',
+      surplus: 'surplusx',
+      job_work: 'jobbridge',
+      repair: 'servicegraph',
+      logistics: 'loadmesh',
+    };
+    const modId = moduleMap[rfq.module];
+    mlEventStore.recordEvent({
+      eventCategory: 'transaction',
+      eventType: 'service_quote_outcome',
+      module: modId,
+      actorPseudoId: pseudonymizeActorId(authUser.uid),
+      groupId: rfq.id,
+      rfqId: rfq.id,
+      supplierId: quote.providerId,
+      district: rfq.targetDistrict,
+      features: extractModuleCandidateFeatures(modId, {
+        candidateId: quote.providerId,
+        eligible: true,
+        deterministicScore: 86,
+        verifiedIdentity: true,
+      }),
+      outcomeStatus: 'positive',
+      numericOutcome: quote.quotedPriceInr,
+      outcomeReason: 'service_quote_accepted',
+      backendUsed: 'deterministic_ts',
+      isDemo,
+    });
+
+    for (const comp of competingDeclined) {
+      mlEventStore.recordEvent({
+        eventCategory: 'transaction',
+        eventType: 'service_quote_outcome',
+        module: modId,
+        actorPseudoId: pseudonymizeActorId(authUser.uid),
+        groupId: rfq.id,
+        rfqId: rfq.id,
+        supplierId: comp.providerId,
+        district: rfq.targetDistrict,
+        features: extractModuleCandidateFeatures(modId, {
+          candidateId: comp.providerId,
+          eligible: true,
+          deterministicScore: 72,
+          verifiedIdentity: true,
+        }),
+        outcomeStatus: 'negative',
+        numericOutcome: comp.quotedPriceInr,
+        outcomeReason: 'competing_quote_selected',
+        backendUsed: 'deterministic_ts',
+        isDemo,
+      });
+    }
+
     res.json({ quote, rfq, demoSandbox: isDemo });
   });
 
@@ -666,15 +1069,22 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
     res.json({ profile: buildTrustMeshFromResource(target, completedOrders) });
   });
 
-  router.get('/ml-telemetry', deps.requireVerifiedUserOrDemo, (req, res) => {
+  router.get('/ml-telemetry', deps.requireVerifiedUserOrDemo, async (req, res) => {
     const isDemo = Boolean(res.locals.isDemoSession);
     const store = getStore(isDemo);
+    const health = await probeFastApiMlHealth();
+    const dataSummary = mlEventStore.getDataSummary();
     res.json({
-      mlServiceConfigured: Boolean(process.env.ML_SERVICE_URL?.trim()),
+      mlServiceConfigured: health.configured,
+      mlServiceReachable: health.reachable,
+      modelWeightsLoaded: health.weightsLoaded,
+      honestStatus: health.honestStatus,
       fallbackMode: 'deterministic_typescript',
       disclaimer:
-        'Anonymized query and outcome telemetry collected for future model training. Zero fabricated accuracy scores are reported until real labeled outcomes are evaluated.',
-      eventCount: store.mlEvents.length,
+        'Privacy-minimized query and outcome telemetry collected for supervised training. Zero fabricated accuracy scores are reported until real labeled outcomes pass evaluation.',
+      productionLabeledSamples: dataSummary.labeledOutcomesTotal,
+      demoSessionEventsExcluded: dataSummary.demoEventsIsolated,
+      eventCount: isDemo ? store.mlEvents.length : dataSummary.productionEventsTotal,
       recentEvents: store.mlEvents.slice(0, 25),
     });
   });
@@ -683,6 +1093,7 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
     router,
     resetDemoNetworkState: () => {
       demoState = buildInitialDemoNetworkState();
+      mlEventStore.clearDemoEvents();
     },
   };
 }

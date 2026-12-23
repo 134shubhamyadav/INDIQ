@@ -17,8 +17,9 @@ import {
   type SupplierVerificationLevel,
 } from '../types/indiq';
 import { DistrictIntelligenceDashboard } from './DistrictIntelligenceDashboard';
+import { MlIntelligenceDashboard } from './MlIntelligenceDashboard';
 
-export type AdminTab = 'overview' | 'districts' | 'verification' | 'quality' | 'audit';
+export type AdminTab = 'overview' | 'ml' | 'districts' | 'verification' | 'quality' | 'audit';
 
 export function AdminDashboard({ activeTab }: { activeTab: AdminTab }) {
   const {
@@ -55,6 +56,10 @@ export function AdminDashboard({ activeTab }: { activeTab: AdminTab }) {
       return days > 14;
     });
   }, [inventory]);
+
+  if (activeTab === 'ml') {
+    return <MlIntelligenceDashboard />;
+  }
 
   if (!isAdmin) {
     return (

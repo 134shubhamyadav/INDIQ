@@ -33,8 +33,11 @@ Express Server (server.ts, Port 3000)
 - **`downtimeEstimator.ts`**: Transparent, editable downtime exposure calculator with formula steps and ETA sensitivity ranking. Every output carries `isEstimate: true` and an explicit disclaimer.
 - **`demoSessionToken.ts`**: Server-only HMAC-SHA256 token issuer/verifier with random startup secret (or `DEMO_SESSION_SECRET`), 2-hour TTL, revocation map, timing-safe signature verification, and server-derived role permissions.
 - **`runtimeStore.ts`**: Atomic file-backed persistence for non-Firestore runtime state plus `sanitizeHoldForList()` and `sanitizeOrganizationForPublic()`.
+- **`mlFeatures.ts` & `server/mlEventStore.ts`**: Shared 7-module feature vector specification (`indiq-features-v1`), HMAC-SHA256 actor pseudonymization, regex PII stripping, NDJSON durable production ledger (`data/ml-events.ndjson`), strict in-memory demo quarantine, and monitoring telemetry.
+- **`server/mlGateway.ts` & `server/mlRoutes.ts`**: Zod-validated FastAPI reranking gateway with 1600ms timeout, hard eligibility boundary enforcement, truthful `fastapi_ml` vs `deterministic_ts` attribution, and admin-governed `/api/ml/*` lifecycle routes. See [`docs/ML_PLATFORM.md`](ML_PLATFORM.md).
 
 ## Authentication & Isolation Model
 
 - **Production Users**: Authenticate with Firebase Auth (Google or Email/Password). Server verifies ID tokens and enforces email ownership and admin checks.
 - **Demo Evaluators**: Receive a short-lived signed token (`indq_demo_*`) from `POST /api/demo/session`. The token is stored **strictly in JS memory** (never `localStorage` or `sessionStorage`). Legacy `X-INDIQ-Demo-*` identity headers are rejected (`401`). All demo mutations stay in `demoSandboxState` and reset cleanly via `POST /api/demo/reset`.
+

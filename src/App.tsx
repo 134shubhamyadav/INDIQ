@@ -12,6 +12,7 @@ import {
   Building2,
   ClipboardCheck,
   Compass,
+  Cpu,
   Database,
   Factory,
   FileSearch,
@@ -457,6 +458,7 @@ function IndiqShell() {
 
   const governItems: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
     { id: 'overview', label: 'Admin Overview', icon: LayoutDashboard },
+    { id: 'ml', label: 'ML Intelligence', icon: Cpu },
     { id: 'verification', label: 'Supplier Verification', icon: ShieldCheck },
     { id: 'quality', label: 'Data Quality', icon: Database },
     { id: 'districts', label: 'District Governance', icon: MapIcon },

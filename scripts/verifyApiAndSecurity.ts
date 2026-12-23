@@ -461,6 +461,63 @@ async function main() {
     return `Nagpur CSV lines=${csvText.split('\n').length}, messy items parsed=${messyData.items.length}`;
   });
 
+  // #10 ML Intelligence Governance API: Auth Boundaries, Honest Status & Feedback Isolation
+  await runCheck('#10 ML Intelligence API enforces admin boundaries & reports honest status', async () => {
+    const unauthOverview = await fetch(`${BASE}/api/ml/overview`);
+    assert(unauthOverview.status === 401, `Expected 401 unauthenticated /api/ml/overview, got ${unauthOverview.status}`);
+
+    const buyerOverview = await fetch(`${BASE}/api/ml/overview`, { headers: DEMO_BUYER_HEADERS });
+    assert(buyerOverview.status === 403, `Expected 403 buyer /api/ml/overview, got ${buyerOverview.status}`);
+
+    const adminOverview = await fetch(`${BASE}/api/ml/overview`, { headers: DEMO_ADMIN_HEADERS });
+    assert(adminOverview.status === 200, `Expected 200 demo admin /api/ml/overview, got ${adminOverview.status}`);
+    const ov = (await adminOverview.json()) as {
+      overallStatus: string;
+      modules: Array<{ module: string; modelWeightsLoaded: boolean }>;
+    };
+    assert(ov.modules.length === 7, `Expected 7 ML module entries, got ${ov.modules.length}`);
+    assert(
+      ov.overallStatus === 'awaiting_real_training_data' || ov.overallStatus === 'insufficient_training_data',
+      `Expected honest untrained status, got ${ov.overallStatus}`
+    );
+
+    // Demo admin sandbox MUST NOT be allowed to trigger production training (requires real Firebase Admin)
+    const demoTrain = await fetch(`${BASE}/api/ml/train`, {
+      method: 'POST',
+      headers: DEMO_ADMIN_HEADERS,
+      body: JSON.stringify({ module: 'partdna' }),
+    });
+    assert(
+      demoTrain.status === 401 || demoTrain.status === 403,
+      `Expected 401/403 when demo admin calls /api/ml/train, got ${demoTrain.status}`
+    );
+
+    // Dataset validation works for demo admin
+    const valRes = await fetch(`${BASE}/api/ml/dataset/validate`, {
+      method: 'POST',
+      headers: DEMO_ADMIN_HEADERS,
+      body: JSON.stringify({ module: 'partdna' }),
+    });
+    assert(valRes.status === 200, `Expected 200 on /api/ml/dataset/validate, got ${valRes.status}`);
+
+    // Feedback from demo session is quarantined out of production training
+    const fbRes = await fetch(`${BASE}/api/ml/feedback`, {
+      method: 'POST',
+      headers: DEMO_BUYER_HEADERS,
+      body: JSON.stringify({
+        module: 'partdna',
+        groupId: 'rfq-demo-feedback-test',
+        supplierId: 'sup-demo-01',
+        outcomeStatus: 'positive',
+      }),
+    });
+    assert(fbRes.status === 201, `Expected 201 on /api/ml/feedback, got ${fbRes.status}`);
+    const fbData = (await fbRes.json()) as { storedForProductionTraining: boolean };
+    assert(fbData.storedForProductionTraining === false, 'Demo feedback must never enter production training');
+
+    return `unauth=401, buyer=403, adminOverview=200 (7 modules, status=${ov.overallStatus}), demoTrain=${demoTrain.status}, demoFeedbackIsolated=true`;
+  });
+
   console.log('──────────────────────────────────────────────────────────────────');
   const passedCount = results.filter((r) => r.passed).length;
   console.log(`SUMMARY: ${passedCount}/${results.length} API & security checks passed.`);

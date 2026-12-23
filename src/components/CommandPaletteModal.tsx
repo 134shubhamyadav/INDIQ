@@ -7,6 +7,7 @@ import {
   Box,
   Building2,
   Compass,
+  Cpu,
   Database,
   Factory,
   FileSearch,
@@ -278,6 +279,15 @@ export function CommandPaletteModal({
               keywords: 'admin govern overview metrics',
               icon: LayoutDashboard,
               action: () => onOpenGovernance('overview'),
+            },
+            {
+              id: 'gov-ml',
+              group: 'GOVERN',
+              title: 'ML Intelligence & Model Registry',
+              subtitle: '7-module ML lifecycle status, dataset readiness, evaluation & drift telemetry',
+              keywords: 'ml ai machine learning model training weights telemetry drift partdna trustmesh',
+              icon: Cpu,
+              action: () => onOpenGovernance('ml'),
             },
             {
               id: 'gov-districts-db',

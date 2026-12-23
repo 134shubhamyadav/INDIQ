@@ -156,6 +156,10 @@ import {
   parseMessyInventoryText,
 } from './src/lib/messyInventoryParser.ts';
 import { createNetworkOpsRouter } from './server/networkOpsRoutes.ts';
+import { createMlRouter } from './server/mlRoutes.ts';
+import { mlEventStore, pseudonymizeActorId } from './server/mlEventStore.ts';
+import { rankWithOptionalMlGateway } from './server/mlGateway.ts';
+import { extractModuleCandidateFeatures } from './src/lib/mlFeatures.ts';
 import type {
   ExpressHoldRecord,
   ExpressHoldStatus,
@@ -647,7 +651,71 @@ Only extract fields explicitly stated or unambiguously implied in standard indus
     minQualityRating,
   });
 
-  res.json(output);
+  const caller = await resolveOptionalAuth(req);
+  const partCandidates = output.results.slice(0, 30).map((r) => ({
+    candidateId: r.part.id,
+    eligible: r.matchPercentage >= 35 && r.compatibilityClassification !== 'incompatible',
+    deterministicScore: r.matchPercentage,
+    textSummary: `${r.part.name} ${r.part.mpn} ${r.part.manufacturer} ${r.part.category}`,
+    features: extractModuleCandidateFeatures('partdna', {
+      candidateId: r.part.id,
+      eligible: r.matchPercentage >= 35 && r.compatibilityClassification !== 'incompatible',
+      deterministicScore: r.matchPercentage,
+      distanceKm: r.nearbySuppliers[0]?.distanceKm ?? null,
+      exactMatch: r.matchStage === 'exact',
+      verifiedIdentity: true,
+      gstVerified: (r.nearbySuppliers[0]?.verificationLevel ?? 0) >= 4,
+      certificationsCount: r.nearbySuppliers[0]?.isoCertifications.length ?? 0,
+      stockFreshnessDays: 2,
+      isNewSupplier: false,
+    }),
+  }));
+
+  const mlRank = await rankWithOptionalMlGateway({
+    module: 'partdna',
+    query,
+    candidates: partCandidates,
+  });
+
+  if (mlRank.backendUsed === 'fastapi_ml' && mlRank.orderedCandidateIds.length > 0) {
+    const rankMap = new Map<string, number>();
+    mlRank.orderedCandidateIds.forEach((id, idx) => rankMap.set(id, idx));
+    output.results = [...output.results].sort(
+      (a, b) => (rankMap.get(a.part.id) ?? 9999) - (rankMap.get(b.part.id) ?? 9999)
+    );
+  }
+
+  const searchId = `part-srch-${Date.now()}-${crypto.randomInt(100, 999)}`;
+  mlEventStore.recordEvent({
+    eventCategory: 'search',
+    eventType: 'parts_match_search',
+    module: 'partdna',
+    actorPseudoId: pseudonymizeActorId(caller.uid),
+    groupId: searchId,
+    searchId,
+    querySanitized: query,
+    district: (district && district !== 'All' ? district : output.intent.detectedLocation?.label) ?? null,
+    candidateIds: partCandidates.slice(0, 10).map((c) => c.candidateId),
+    candidateRankings: partCandidates.slice(0, 10).map((c, idx) => ({
+      candidateId: c.candidateId,
+      rank: idx + 1,
+      eligible: c.eligible,
+      deterministicScore: c.deterministicScore,
+      mlScore: mlRank.mlScoresByCandidate[c.candidateId] ?? null,
+    })),
+    features: partCandidates[0]?.features,
+    outcomeStatus: 'pending_outcome',
+    backendUsed: mlRank.backendUsed,
+    fallbackReason: mlRank.fallbackReason,
+    latencyMs: mlRank.latencyMs,
+    isDemo: caller.isDemoSession,
+  });
+
+  res.json({
+    ...output,
+    mlBackendUsed: mlRank.backendUsed,
+    mlFallbackReason: mlRank.fallbackReason,
+  });
 });
 
 app.post('/api/parts/compare', (req, res) => {
@@ -1710,6 +1778,37 @@ async function requireAdminAuth(
   } catch {
     res.status(503).json({ error: 'Authentication verification service temporarily unavailable.' });
   }
+}
+
+async function requireAdminOrDemoAdmin(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+) {
+  const authHeader = String(req.headers.authorization || '');
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) {
+    res.status(401).json({ error: 'Admin authentication or Platform Admin Demo Sandbox token required.' });
+    return;
+  }
+  const token = match[1].trim();
+  if (token.startsWith(DEMO_TOKEN_PREFIX)) {
+    const demo = verifyDemoSessionToken(token);
+    if (!demo) {
+      res.status(401).json({ error: 'Invalid, expired, or revoked demo sandbox token.' });
+      return;
+    }
+    if (demo.roleId !== 'platform_admin_sandbox') {
+      res.status(403).json({ error: 'Admin role privileges are required to view ML governance.' });
+      return;
+    }
+    res.locals.isDemoSession = true;
+    res.locals.demoSession = demo;
+    res.locals.authUser = { uid: demo.uid, email: demo.email, emailVerified: true };
+    next();
+    return;
+  }
+  await requireAdminAuth(req, res, next);
 }
 
 const DistrictStatusUpdateSchema = z.object({
@@ -3198,6 +3297,26 @@ app.post('/api/procurement/rfqs', requireDemoPermission('create_rfq'), (req, res
     auditTrail: [{ at: now, actor: demo?.displayName || authUser.email, event: 'Created emergency RFQ in demo sandbox.' }],
   };
   demoSandboxState.procurement.rfqs = [rfq, ...demoSandboxState.procurement.rfqs].slice(0, 50);
+  mlEventStore.recordEvent({
+    eventCategory: 'rfq',
+    eventType: 'partdna_rfq_created',
+    module: 'partdna',
+    actorPseudoId: pseudonymizeActorId(authUser.uid),
+    groupId: rfq.id,
+    rfqId: rfq.id,
+    querySanitized: `${d.partName} ${d.partSku}`,
+    district: d.targetDistrict,
+    candidateIds: d.targetSupplierIds,
+    features: extractModuleCandidateFeatures('partdna', {
+      candidateId: d.targetSupplierIds[0] || rfq.id,
+      eligible: true,
+      deterministicScore: 75,
+      isNewSupplier: false,
+    }),
+    outcomeStatus: 'pending_outcome',
+    backendUsed: 'deterministic_ts',
+    isDemo: Boolean(res.locals.isDemoSession),
+  });
   res.status(201).json({ rfq, demoSandbox: true });
 });
 
@@ -3257,6 +3376,27 @@ app.post('/api/procurement/quotations', requireDemoPermission('submit_quote'), (
     updatedAt: now.toISOString(),
     auditTrail: [...(rfq.auditTrail ?? []), { at: now.toISOString(), actor: d.supplierName, event: `Quotation ${quote.id} submitted.` }],
   };
+  mlEventStore.recordEvent({
+    eventCategory: 'quotation',
+    eventType: 'partdna_quote_submitted',
+    module: 'partdna',
+    actorPseudoId: pseudonymizeActorId(authUser.uid),
+    groupId: rfq.id,
+    rfqId: rfq.id,
+    supplierId: d.supplierId,
+    district: rfq.targetDistrict,
+    features: extractModuleCandidateFeatures('partdna', {
+      candidateId: d.supplierId,
+      eligible: d.availabilityStatus !== 'out_of_stock',
+      deterministicScore: 80,
+      verifiedIdentity: true,
+      stockFreshnessDays: 0,
+    }),
+    outcomeStatus: 'pending_outcome',
+    numericOutcome: d.leadTimeHours,
+    backendUsed: 'deterministic_ts',
+    isDemo: Boolean(res.locals.isDemoSession),
+  });
   res.status(201).json({ quotation: quote, rfq: demoSandboxState.procurement.rfqs[rfqIdx], demoSandbox: true });
 });
 
@@ -3341,6 +3481,31 @@ app.post('/api/procurement/quotations/:quoteId/accept', requireDemoPermission('a
   };
   demoSandboxState.procurement.orders = [order, ...demoSandboxState.procurement.orders].slice(0, 50);
 
+  const isDemoReq = Boolean(res.locals.isDemoSession);
+  mlEventStore.recordEvent({
+    eventCategory: 'transaction',
+    eventType: 'partdna_quote_outcome',
+    module: 'partdna',
+    actorPseudoId: pseudonymizeActorId(authUser.uid),
+    groupId: rfq.id,
+    rfqId: rfq.id,
+    orderId: order.id,
+    supplierId: quote.supplierId,
+    district: rfq.targetDistrict,
+    features: extractModuleCandidateFeatures('partdna', {
+      candidateId: quote.supplierId,
+      eligible: true,
+      deterministicScore: 88,
+      verifiedIdentity: true,
+      stockFreshnessDays: 0,
+    }),
+    outcomeStatus: 'positive',
+    numericOutcome: quote.leadTimeHours,
+    outcomeReason: 'quotation_accepted',
+    backendUsed: 'deterministic_ts',
+    isDemo: isDemoReq,
+  });
+
   res.status(201).json({
     order,
     rfq: demoSandboxState.procurement.rfqs[rfqIdx],
@@ -3363,6 +3528,7 @@ app.post('/api/procurement/quotations/:quoteId/reject', requireDemoPermission('a
   }
   const nowIso = new Date().toISOString();
   const demo = res.locals.demoSession as VerifiedDemoSession | null;
+  const authUser = res.locals.authUser as { uid: string; email: string };
   const updated: QuotationRecord = {
     ...quote,
     status: 'rejected',
@@ -3370,6 +3536,26 @@ app.post('/api/procurement/quotations/:quoteId/reject', requireDemoPermission('a
     auditTrail: [...(quote.auditTrail ?? []), { at: nowIso, actor: demo?.displayName || 'Buyer', event: 'Quotation declined.' }],
   };
   demoSandboxState.procurement.quotations[qIdx] = updated;
+  mlEventStore.recordEvent({
+    eventCategory: 'transaction',
+    eventType: 'partdna_quote_outcome',
+    module: 'partdna',
+    actorPseudoId: pseudonymizeActorId(authUser.uid),
+    groupId: quote.rfqId,
+    rfqId: quote.rfqId,
+    supplierId: quote.supplierId,
+    features: extractModuleCandidateFeatures('partdna', {
+      candidateId: quote.supplierId,
+      eligible: true,
+      deterministicScore: 64,
+      verifiedIdentity: true,
+    }),
+    outcomeStatus: 'negative',
+    numericOutcome: quote.leadTimeHours,
+    outcomeReason: 'quotation_declined',
+    backendUsed: 'deterministic_ts',
+    isDemo: Boolean(res.locals.isDemoSession),
+  });
   res.json({ quotation: updated, demoSandbox: true });
 });
 
@@ -3413,6 +3599,30 @@ app.patch('/api/procurement/orders/:orderId/status', requireDemoPermission('mana
         updatedAt: nowIso,
       };
     }
+  }
+  if (parsed.data.status === 'delivered') {
+    const authUser = res.locals.authUser as { uid: string };
+    mlEventStore.recordEvent({
+      eventCategory: 'transaction',
+      eventType: 'trustmesh_order_outcome',
+      module: 'trustmesh',
+      actorPseudoId: pseudonymizeActorId(authUser.uid),
+      groupId: existing.rfqId || existing.id,
+      rfqId: existing.rfqId,
+      orderId: existing.id,
+      supplierId: existing.supplierUid || existing.supplierName,
+      district: existing.deliveryDistrict,
+      features: extractModuleCandidateFeatures('trustmesh', {
+        candidateId: existing.supplierUid || existing.supplierName,
+        eligible: true,
+        deterministicScore: 92,
+        verifiedIdentity: true,
+      }),
+      outcomeStatus: 'positive',
+      outcomeReason: 'order_delivered',
+      backendUsed: 'deterministic_ts',
+      isDemo: Boolean(res.locals.isDemoSession),
+    });
   }
   res.json({ order: demoSandboxState.procurement.orders[idx], demoSandbox: true });
 });
@@ -3459,6 +3669,15 @@ const networkOpsBridge = createNetworkOpsRouter({
 });
 app.use('/api/network-ops', networkOpsBridge.router);
 
+app.use(
+  '/api/ml',
+  createMlRouter({
+    requireAdminOrDemoAdmin,
+    requireStrictAdmin: requireAdminAuth,
+    requireVerifiedUserOrDemo,
+  })
+);
+
 // Reset isolated Demo Sandbox only — NEVER affects persistent production state
 app.post('/api/demo/reset', requireDemoPermission('reset_sandbox'), (_req, res) => {
   if (!res.locals.isDemoSession) {
@@ -3472,6 +3691,7 @@ app.post('/api/demo/reset', requireDemoPermission('reset_sandbox'), (_req, res) 
     procurement: buildInitialDemoProcurementState(),
   };
   networkOpsBridge.resetDemoNetworkState();
+  mlEventStore.clearDemoEvents();
   res.json({ reset: true, timestamp: new Date().toISOString() });
 });
 

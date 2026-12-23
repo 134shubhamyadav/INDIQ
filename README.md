@@ -16,7 +16,7 @@ INDIQ is an integrated industrial intelligence and procurement network built for
 6. **LOADMESH** — Vehicle bed envelope, tonnage, and return-load corridor matching with transparent straight-line distance disclaimers (no fake GPS).
 7. **TRUSTMESH** — Evidence ledger explicitly separating Verified Facts, Supplier-Declared capabilities, Platform-Derived metrics, Estimates, and Unavailable data without penalizing new unrated suppliers.
 
-Plus an optional modular Python FastAPI ML scaffold (`ml_service/`) controlled by `ML_SERVICE_URL` that falls back cleanly to deterministic TypeScript matching when offline.
+Plus a full 7-module supervised ML lifecycle (`ml_service/`, `server/mlEventStore.ts`, `server/mlGateway.ts`) governed from the Admin ML Intelligence console. Until real labeled production outcomes satisfy per-module thresholds, INDIQ honestly reports `awaiting_real_training_data` (`model_weights_loaded: false`) and executes cleanly on its deterministic TypeScript engineering fallback.
 
 ---
 
@@ -34,7 +34,7 @@ INDIQ enforces strict separation between reference datasets, unverified director
 | Synthetic Demo Suppliers | **117** suppliers | `synthetic_demo_supplier` | Simulated for evaluation; ratings and ISO tags are labeled **Simulated demo metrics** |
 | Synthetic Demo Inventory Rows | **1,104** records | `synthetic_demo_inventory` | Sample stock only — never presented as live warehouse availability |
 
-For complete provenance definitions, see [`docs/DATA_PROVENANCE.md`](docs/DATA_PROVENANCE.md). For system architecture, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+For complete provenance definitions, see [`docs/DATA_PROVENANCE.md`](docs/DATA_PROVENANCE.md). For system architecture, see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/ML_PLATFORM.md`](docs/ML_PLATFORM.md).
 
 ---
 
@@ -56,7 +56,8 @@ The server starts on `http://localhost:3000` (Express API + Vite middleware in d
 | Command | Purpose |
 | :--- | :--- |
 | `npm run lint` | TypeScript strict typecheck (`tsc --noEmit`) |
-| `npm test` | Vitest unit, security, and ground-truth compatibility evaluation (`tests/indiq.test.ts`, `tests/indiqRound2.test.ts`) |
+| `npm test` | Vitest unit, security, ML safety, and ground-truth compatibility suite |
+| `python3 -m unittest discover -s ml_service/tests -v` | Python ML dataset, training, evaluation, checksum & inference tests |
 | `npm run validate` | 12-point dataset & 3D catalog integrity suite |
 | `npm run lint:rules` | Firestore security rules linting |
 | `npm run test:api` | Live HTTP API & security verification against `http://127.0.0.1:3000` |
