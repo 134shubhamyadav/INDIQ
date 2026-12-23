@@ -11,6 +11,7 @@ import {
 } from 'recharts';
 import { useIndiq } from '../context/IndiqContext';
 import { computeFreshnessLabel } from '../lib/matchingEngine';
+import { usePlantOps } from '../lib/plantOpsStore';
 import {
   VERIFICATION_LEVEL_LABELS,
   type SupplierVerificationLevel,
@@ -30,11 +31,15 @@ export function AdminDashboard({ activeTab }: { activeTab: AdminTab }) {
     notify,
   } = useIndiq();
 
+  const { state: plantOps, upsertVerificationEvidence } = usePlantOps();
   const [notesBySupplier, setNotesBySupplier] = useState<Record<string, string>>({});
   const [levelBySupplier, setLevelBySupplier] = useState<
     Record<string, SupplierVerificationLevel>
   >({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [vaultDrafts, setVaultDrafts] = useState<
+    Record<string, { gstinRef: string; isoCertRef: string; udyamRef: string; status: 'pending_review' | 'verified' | 'flagged'; notes: string }>
+  >({});
 
   const districtData = useMemo(() => {
     const map = new Map<string, number>();
@@ -143,6 +148,129 @@ export function AdminDashboard({ activeTab }: { activeTab: AdminTab }) {
               Changes persist to Firestore <span className="font-mono">supplierVerifications</span> and create immutable audit entries.
             </p>
           </div>
+          {/* Verification Evidence Vault (GSTIN / ISO / Udyam) */}
+          <div className="rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 p-5 space-y-4">
+            <div>
+              <h2 className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
+                Verification Evidence Vault (GSTIN · ISO 9001 · Udyam MSME)
+              </h2>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Audit submitted statutory credentials before elevating L1 directory accounts into verified L2–L5 suppliers.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {suppliers.slice(0, 6).map((sup) => {
+                const ev = plantOps.verificationEvidence[sup.id];
+                const draft = vaultDrafts[sup.id] ?? {
+                  gstinRef: ev?.gstinRef ?? '27AABCS1429B1Z1',
+                  isoCertRef: ev?.isoCertRef ?? (sup.isoCertifications?.[0] || 'Pending ISO upload'),
+                  udyamRef: ev?.udyamRef ?? 'UDYAM-MH-26-0000000',
+                  status: ev?.evidenceStatus ?? 'pending_review',
+                  notes: ev?.reviewerNotes ?? '',
+                };
+                return (
+                  <div
+                    key={sup.id}
+                    className="p-3.5 rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-[#09090B] space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#09090B] dark:text-[#F4F4F2] truncate">
+                        {sup.businessName}
+                      </span>
+                      <span
+                        className={`font-mono text-[10px] font-bold uppercase ${
+                          draft.status === 'verified'
+                            ? 'text-emerald-700 dark:text-[#B8F34A]'
+                            : draft.status === 'flagged'
+                              ? 'text-rose-600'
+                              : 'text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {draft.status.replace('_', ' ')}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 font-mono text-[11px]">
+                      <input
+                        type="text"
+                        value={draft.gstinRef}
+                        onChange={(e) =>
+                          setVaultDrafts((prev) => ({
+                            ...prev,
+                            [sup.id]: { ...draft, gstinRef: e.target.value },
+                          }))
+                        }
+                        placeholder="GSTIN"
+                        className="rounded border border-zinc-200 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-[#111317]"
+                      />
+                      <input
+                        type="text"
+                        value={draft.isoCertRef}
+                        onChange={(e) =>
+                          setVaultDrafts((prev) => ({
+                            ...prev,
+                            [sup.id]: { ...draft, isoCertRef: e.target.value },
+                          }))
+                        }
+                        placeholder="ISO 9001 Ref"
+                        className="rounded border border-zinc-200 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-[#111317]"
+                      />
+                      <input
+                        type="text"
+                        value={draft.udyamRef}
+                        onChange={(e) =>
+                          setVaultDrafts((prev) => ({
+                            ...prev,
+                            [sup.id]: { ...draft, udyamRef: e.target.value },
+                          }))
+                        }
+                        placeholder="Udyam Ref"
+                        className="rounded border border-zinc-200 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-[#111317]"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        value={draft.status}
+                        onChange={(e) =>
+                          setVaultDrafts((prev) => ({
+                            ...prev,
+                            [sup.id]: {
+                              ...draft,
+                              status: e.target.value as 'pending_review' | 'verified' | 'flagged',
+                            },
+                          }))
+                        }
+                        className="rounded border border-zinc-200 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-[#111317]"
+                      >
+                        <option value="pending_review">Pending Review</option>
+                        <option value="verified">Evidence Verified</option>
+                        <option value="flagged">Flag Discrepancy</option>
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          upsertVerificationEvidence({
+                            supplierId: sup.id,
+                            supplierName: sup.businessName,
+                            gstinRef: draft.gstinRef,
+                            isoCertRef: draft.isoCertRef,
+                            udyamRef: draft.udyamRef,
+                            evidenceStatus: draft.status,
+                            reviewerNotes: draft.notes || 'Admin compliance evidence reviewed.',
+                            updatedAt: new Date().toISOString(),
+                          });
+                          notify(`Updated Verification Evidence Vault for ${sup.businessName}.`, 'success');
+                        }}
+                        className="px-2.5 py-1 rounded bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer"
+                      >
+                        Save Evidence
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="divide-y divide-zinc-200 dark:divide-zinc-800 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800">
             {suppliers.map((sup) => {
               const selectedLevel = levelBySupplier[sup.id] ?? sup.verificationLevel;

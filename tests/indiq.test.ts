@@ -10,7 +10,7 @@ import { parseMessyInventoryText } from '../src/lib/messyInventoryParser';
 import { sanitizeHoldForList } from '../src/lib/runtimeStore';
 import type { ExpressHoldRecord, InventoryRecord, ProcurementCartItem } from '../src/types/indiq';
 
-describe('INDIQ 2.0 — Core Platform & Security Invariants', () => {
+describe('INDIQ — Core Platform & Security Invariants', () => {
   it('covers all 36 official Maharashtra districts with unique LGD codes', () => {
     expect(OFFICIAL_36_MAHARASHTRA_DISTRICTS).toHaveLength(36);
     const ids = new Set(OFFICIAL_36_MAHARASHTRA_DISTRICTS.map((d) => d.district_id));

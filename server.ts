@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -154,6 +155,7 @@ import {
   matchDraftLineToCatalog,
   parseMessyInventoryText,
 } from './src/lib/messyInventoryParser.ts';
+import { createNetworkOpsRouter } from './server/networkOpsRoutes.ts';
 import type {
   ExpressHoldRecord,
   ExpressHoldStatus,
@@ -3451,6 +3453,12 @@ app.post('/api/procurement/inventory/confirm', requireDemoPermission('confirm_in
   res.status(201).json({ confirmation: record, demoSandbox: true });
 });
 
+const networkOpsBridge = createNetworkOpsRouter({
+  requireVerifiedUserOrDemo,
+  resolveOptionalAuth,
+});
+app.use('/api/network-ops', networkOpsBridge.router);
+
 // Reset isolated Demo Sandbox only — NEVER affects persistent production state
 app.post('/api/demo/reset', requireDemoPermission('reset_sandbox'), (_req, res) => {
   if (!res.locals.isDemoSession) {
@@ -3463,16 +3471,26 @@ app.post('/api/demo/reset', requireDemoPermission('reset_sandbox'), (_req, res) 
     organizations: [],
     procurement: buildInitialDemoProcurementState(),
   };
+  networkOpsBridge.resetDemoNetworkState();
   res.json({ reset: true, timestamp: new Date().toISOString() });
 });
 
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
+  const port = Number(process.env.PORT) || 3000;
+  const server = http.createServer(app);
 
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
+    const disableHmr = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        port,
+        allowedHosts: true,
+        ws: { server },
+        hmr: disableHmr ? false : { server },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -3484,8 +3502,7 @@ async function startServer() {
     });
   }
 
-  const port = Number(process.env.PORT) || 3000;
-  const server = app.listen(port, '0.0.0.0', () => {
+  server.listen(port, '0.0.0.0', () => {
     console.log(
       JSON.stringify({
         event: 'server_started',

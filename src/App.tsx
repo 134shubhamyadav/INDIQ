@@ -7,6 +7,7 @@ import {
   Bell,
   BellRing,
   Bookmark,
+  BookOpen,
   Box,
   Building2,
   ClipboardCheck,
@@ -25,6 +26,7 @@ import {
   Menu,
   Moon,
   Package,
+  QrCode,
   RotateCcw,
   Scale,
   ScrollText,
@@ -45,6 +47,7 @@ import { CommandPaletteModal, type CommandView } from './components/CommandPalet
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ExpressHoldModal } from './components/ExpressHoldModal';
 import { NotificationsDrawer } from './components/NotificationsDrawer';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { ProcurementCartDrawer } from './components/ProcurementCartDrawer';
 import { PublicLanding } from './components/PublicLanding';
 import type { SupplierTab } from './components/SupplierDashboard';
@@ -110,6 +113,14 @@ const LineDownIntelligenceView = lazy(() =>
     default: m.LineDownIntelligenceView,
   }))
 );
+const NetworkModulesHub = lazy(() =>
+  import('./components/NetworkModulesHub').then((m) => ({ default: m.NetworkModulesHub }))
+);
+import type { NetworkHubTab } from './components/NetworkModulesHub';
+import type { IndiqModuleId } from './types/network';
+const MachineQrHubView = lazy(() =>
+  import('./components/MachineQrHubView').then((m) => ({ default: m.MachineQrHubView }))
+);
 const PartDiscoveryView = lazy(() =>
   import('./components/PartDiscoveryView').then((m) => ({ default: m.PartDiscoveryView }))
 );
@@ -127,6 +138,9 @@ const TechnicalCompareView = lazy(() =>
 );
 const UrgentAlertCenter = lazy(() =>
   import('./components/UrgentAlertCenter').then((m) => ({ default: m.UrgentAlertCenter }))
+);
+const UserGuideView = lazy(() =>
+  import('./components/UserGuideView').then((m) => ({ default: m.UserGuideView }))
 );
 
 function ViewLoadingFallback() {
@@ -147,6 +161,7 @@ const LINE_DOWN_NAV: Array<{
   icon: typeof Search;
 }> = [
   { id: 'linedown', label: 'LineDown Intelligence', meta: 'Core', icon: Zap },
+  { id: 'modules', label: '7-Module Network Hub', meta: 'Net', icon: Factory },
   { id: 'discover', label: 'Find Spares', icon: Search },
   { id: 'suppliers', label: 'Nearby Map', icon: Compass },
   { id: 'pilot', label: 'Emergency Hub', icon: Factory },
@@ -158,18 +173,21 @@ const INTELLIGENCE_NAV: Array<{
   meta?: string;
   icon: typeof Search;
 }> = [
+  { id: 'machines', label: 'Machine QR Tags', meta: '2 AM', icon: QrCode },
   { id: 'parser', label: 'Spec Finder', icon: FileSearch },
   { id: 'compare', label: 'Compare Parts', icon: Scale },
   { id: 'catalog3d', label: '3D Assemblies', icon: Box },
   { id: 'network', label: 'INDIQ Network', icon: Users },
   { id: 'alerts', label: 'Urgent Alerts', icon: BellRing },
+  { id: 'guide', label: 'User Guide', icon: BookOpen },
 ];
 
 const PUBLIC_TOP_LINKS: Array<{ id: AppView; label: string }> = [
   { id: 'linedown', label: 'LineDown' },
+  { id: 'modules', label: 'Network Hub' },
   { id: 'discover', label: 'Find Spares' },
   { id: 'suppliers', label: 'Nearby Map' },
-  { id: 'pilot', label: 'Emergency Hub' },
+  { id: 'guide', label: 'User Guide' },
 ];
 
 function IndiqShell() {
@@ -185,6 +203,10 @@ function IndiqShell() {
     dismissToast,
     handleSignOut,
     notify,
+    catalogParts,
+    suppliers,
+    inventory,
+    createNewRfq,
   } = useIndiq();
 
   const {
@@ -201,8 +223,16 @@ function IndiqShell() {
   const canAccessAdmin = isAdmin || activeDemoAccount?.roleId === 'platform_admin_sandbox';
   const isAuthenticatedOrDemo = Boolean(user || isDemoMode);
 
-  // Default to the public B2B editorial homepage
-  const [view, setView] = useState<AppView>('landing');
+  const initialScannedMachineId = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('machine');
+  }, []);
+
+  // Default to the public B2B editorial homepage, or auto-open scanned machine QR tag
+  const [view, setView] = useState<AppView>(() =>
+    initialScannedMachineId ? 'machines' : 'landing'
+  );
+  const [scannedMachineId, setScannedMachineId] = useState<string | null>(initialScannedMachineId);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchDistrict, setSearchDistrict] = useState('All');
   const [searchDepartment, setSearchDepartment] = useState<PlantDepartment | 'All'>('All');
@@ -216,6 +246,8 @@ function IndiqShell() {
   const [buyerTab, setBuyerTab] = useState<BuyerTab>('overview');
   const [supplierTab, setSupplierTab] = useState<SupplierTab>('overview');
   const [adminTab, setAdminTab] = useState<AdminTab>('overview');
+  const [networkHubTab, setNetworkHubTab] = useState<NetworkHubTab>('capacity');
+  const [networkHubQuery, setNetworkHubQuery] = useState('');
 
   const [inspectPart, setInspectPart] = useState<CatalogPart | null>(null);
   const [rfqPart, setRfqPart] = useState<CatalogPart | null>(null);
@@ -372,6 +404,24 @@ function IndiqShell() {
   const handleOpenUrgentAlerts = (part: CatalogPart, notes?: string) => {
     setAlertPrefill({ part, notes });
     navigate('alerts');
+  };
+
+  const handleOpenNetworkModule = (moduleId: IndiqModuleId, rawQuery?: string) => {
+    if (moduleId === 'partdna') {
+      handleHeroSearch(rawQuery || '', 'All');
+      return;
+    }
+    const tabMap: Record<Exclude<IndiqModuleId, 'partdna'>, NetworkHubTab> = {
+      capacityx: 'capacity',
+      jobbridge: 'jobwork',
+      surplusx: 'surplus',
+      servicegraph: 'service',
+      loadmesh: 'logistics',
+      trustmesh: 'trustmesh',
+    };
+    setNetworkHubTab(tabMap[moduleId]);
+    setNetworkHubQuery(rawQuery || '');
+    navigate('modules');
   };
 
   const handleResetDemoSandbox = async () => {
@@ -839,6 +889,7 @@ function IndiqShell() {
   if (view === 'landing') {
     return (
       <div className="min-h-screen flex flex-col bg-[#F4F4F2] dark:bg-[#09090B] text-[#09090B] dark:text-[#F4F4F2]">
+        <OfflineIndicator />
         <DemoSandboxBanner />
 
         {/* Clean 3-Zone Editorial Top Bar (Zero Admin Links Exposed Publicly) */}
@@ -861,6 +912,8 @@ function IndiqShell() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallButton />
+
               <button
                 type="button"
                 onClick={() => setCommandOpen(true)}
@@ -933,6 +986,7 @@ function IndiqShell() {
             onSearch={handleHeroSearch}
             onSelectDepartment={handleSelectDepartment}
             onNavigate={(v) => navigate(v)}
+            onOpenNetworkModule={handleOpenNetworkModule}
             onOpenDistrict={handleOpenDistrict}
             onOpenCommandPalette={() => setCommandOpen(true)}
             onInspectPart={(p) => setInspectPart(p)}
@@ -948,6 +1002,7 @@ function IndiqShell() {
   /* ==================== APPLICATION SHELL (DISCOVER / NETWORK / OPERATE / GOVERN) ==================== */
   return (
     <div className="min-h-screen flex flex-col bg-[#F4F4F2] dark:bg-[#09090B] text-[#09090B] dark:text-[#F4F4F2]">
+      <OfflineIndicator />
       <DemoSandboxBanner />
 
       <div className="flex-1 flex min-h-0">
@@ -1008,6 +1063,7 @@ function IndiqShell() {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallButton />
               <CartTriggerButton />
               <NotificationsTriggerButton />
 
@@ -1119,6 +1175,59 @@ function IndiqShell() {
                     />
                   )}
 
+                  {view === 'modules' && (
+                    <NetworkModulesHub
+                      initialTab={networkHubTab}
+                      initialQuery={networkHubQuery}
+                      onNavigatePartDna={(q) => handleHeroSearch(q || '', 'All')}
+                      onNavigateAuth={() => navigate('auth')}
+                    />
+                  )}
+
+                  {view === 'machines' && (
+                    <MachineQrHubView
+                      catalogParts={catalogParts}
+                      suppliers={suppliers}
+                      inventory={inventory}
+                      initialMachineId={scannedMachineId}
+                      onInspectPart={(partId) => {
+                        const found = catalogParts.find((p) => p.id === partId);
+                        if (found) setInspectPart(found);
+                      }}
+                      onSendBomRfq={async (machine, parts) => {
+                        if (!isAuthenticatedOrDemo) {
+                          notify('Sign in or switch to a Demo account to broadcast a breakdown BOM RFQ.', 'warning');
+                          navigate('auth');
+                          return;
+                        }
+                        try {
+                          const leadPart = parts[0];
+                          if (!leadPart) return;
+                          await createNewRfq({
+                            partId: leadPart.id,
+                            partSku: leadPart.sku,
+                            partName: `${machine.assetCode} BOM Kit (${parts.length} parts: ${parts.map((p) => p.sku).slice(0, 3).join(', ')})`,
+                            category: leadPart.category,
+                            quantity: parts.length,
+                            urgency: 'breakdown_critical',
+                            targetDistrict: machine.district,
+                            targetIndustrialArea: machine.plantLocation,
+                            technicalNotes: `2 AM QR Scan BOM Breakdown Request for ${machine.assetCode} (${machine.machineName} · ${machine.oemModel}). Parts: ${parts.map((p) => `${p.sku} (${p.mpn})`).join('; ')}`,
+                            status: 'submitted',
+                          });
+                          setScannedMachineId(machine.id);
+                          notify(`Broadcast emergency BOM RFQ for ${machine.assetCode} to verified ${machine.district} suppliers.`, 'success');
+                          setActiveRole('buyer');
+                          setBuyerTab('rfqs');
+                          navigate('workspace');
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : 'Unable to send breakdown BOM RFQ.', 'error');
+                        }
+                      }}
+                      onNotify={notify}
+                    />
+                  )}
+
                   {view === 'parser' && (
                     <SpecParserView
                       onSendToDiscovery={handleHeroSearch}
@@ -1166,6 +1275,13 @@ function IndiqShell() {
                   )}
 
                   {view === 'about' && <AboutProvenanceView />}
+
+                  {view === 'guide' && (
+                    <UserGuideView
+                      onNavigate={(v) => navigate(v)}
+                      onOpenNetworkModule={handleOpenNetworkModule}
+                    />
+                  )}
 
                   {view === 'auth' && (
                     <AuthOnboardingView onComplete={() => navigate('workspace')} />

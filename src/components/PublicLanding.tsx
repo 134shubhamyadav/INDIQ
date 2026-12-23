@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowRight,
   ArrowUpRight,
+  BookOpen,
   Box,
   Clock,
   Cog,
@@ -25,6 +26,7 @@ import {
   type PlantDepartment,
 } from '../types/indiq';
 import { AnimaticFooter } from './AnimaticFooter';
+import { LiveBreakdownSimulationModal } from './LiveBreakdownSimulationModal';
 import { LocationRadiusBar } from './LocationRadiusBar';
 import { FadeIn, MagneticCtaButton } from './motion/KineticPrimitives';
 import { PartVisual } from './PartVisual';
@@ -40,8 +42,12 @@ import imgConveyorIdler from '../assets/images/part_conveyor_idler_chain_1797164
 import imgBoilerPulseValve from '../assets/images/part_boiler_pulse_valve_1797164315808.jpg';
 import imgPneumaticSensor from '../assets/images/part_pneumatic_sensor_kit_1797164318182.jpg';
 
+import { INDIQ_MODULE_META, type IndiqModuleId } from '../types/network';
+import { UnifiedIntentSearchBar } from './UnifiedIntentSearchBar';
+
 export type LandingNavigateTarget =
   | 'linedown'
+  | 'modules'
   | 'pilot'
   | 'board'
   | 'discover'
@@ -53,7 +59,9 @@ export type LandingNavigateTarget =
   | 'surplus'
   | 'compare'
   | 'network'
+  | 'machines'
   | 'register-org'
+  | 'guide'
   | 'about'
   | 'auth'
   | 'workspace';
@@ -62,6 +70,7 @@ interface PublicLandingProps {
   onSearch: (query: string, district?: string) => void;
   onSelectDepartment?: (dept: PlantDepartment | 'All') => void;
   onNavigate: (view: LandingNavigateTarget) => void;
+  onOpenNetworkModule?: (moduleId: IndiqModuleId, rawQuery?: string) => void;
   onOpenDistrict: (districtId: string) => void;
   onOpenCommandPalette: () => void;
   onInspectPart: (part: CatalogPart) => void;
@@ -124,6 +133,7 @@ export function PublicLanding({
   onSearch,
   onSelectDepartment,
   onNavigate,
+  onOpenNetworkModule,
   onOpenDistrict,
   onOpenCommandPalette,
   onInspectPart,
@@ -145,6 +155,7 @@ export function PublicLanding({
 
   const [query, setQuery] = useState('');
   const [heroModel, setHeroModel] = useState<IndustrialModelKind>('deep-groove-ball-bearing');
+  const [simulationOpen, setSimulationOpen] = useState(false);
 
   const nearbySuppliers = useMemo(() => {
     const ranked = suppliers
@@ -244,11 +255,11 @@ export function PublicLanding({
                 </div>
 
                 <h1 className="font-display font-bold tracking-tight text-[#09090B] dark:text-[#F4F4F2] text-[clamp(2.25rem,4.4vw,3.75rem)] leading-[1.06] max-w-2xl">
-                  From machine breakdown to technically validated sourcing.
+                  Industrial Intelligence Network: Find. Match. Manufacture. Repair. Move.
                 </h1>
 
                 <p className="text-base sm:text-lg text-zinc-600 dark:text-[#A1A1AA] leading-relaxed max-w-2xl">
-                  Identify failed industrial spares, block unsafe substitutes with hard engineering checks, inspect transparent provenance and stock freshness, and move straight to RFQ procurement.
+                  Discover compatible spares, CNC &amp; job-work capacity, factory surplus, repair specialists, and corridor freight across Maharashtra — backed by hard engineering checks and transparent TrustMesh provenance.
                 </p>
               </FadeIn>
 
@@ -308,10 +319,18 @@ export function PublicLanding({
                   <Button
                     variant="ghost"
                     size="md"
-                    onClick={() => onNavigate('suppliers')}
+                    onClick={() => setSimulationOpen(true)}
                   >
-                    <Compass className="w-4 h-4" />
-                    36-District Map
+                    <Zap className="w-4 h-4 text-sky-700 dark:text-[#B8F34A]" />
+                    Live Simulation Audit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="md"
+                    onClick={() => onNavigate('guide')}
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    User Guide
                   </Button>
                 </div>
               </FadeIn>
@@ -610,6 +629,65 @@ export function PublicLanding({
             })}
           </div>
 
+          {/* Unified 7-Module Industrial Intelligence Router */}
+          <div className="p-6 sm:p-7 rounded-xl bg-white dark:bg-[#111114] border border-[#09090B]/12 dark:border-[#F4F4F2]/12 space-y-5 mb-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="font-mono text-[11px] uppercase tracking-wider text-zinc-500 dark:text-[#B8F34A]">
+                  INDIQ 7-MODULE NETWORK ARCHITECTURE
+                </span>
+                <h3 className="font-display font-bold text-xl text-[#09090B] dark:text-[#F4F4F2] mt-1">
+                  Search once across Parts, Manufacturing, Job Work, Surplus, Repair &amp; Freight
+                </h3>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="ghost" size="sm" onClick={() => onNavigate('guide')}>
+                  <BookOpen className="w-3.5 h-3.5" />
+                  How It Works
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => onNavigate('modules')}>
+                  Open Network Hub
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Button>
+              </div>
+            </div>
+
+            <UnifiedIntentSearchBar
+              onNavigateModule={(modId, rawQ) => {
+                if (onOpenNetworkModule) onOpenNetworkModule(modId, rawQ);
+                else onNavigate(modId === 'partdna' ? 'discover' : 'modules');
+              }}
+              compact
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+              {(Object.values(INDIQ_MODULE_META)).map((mod) => (
+                <button
+                  key={mod.id}
+                  type="button"
+                  onClick={() => {
+                    if (onOpenNetworkModule) onOpenNetworkModule(mod.id);
+                    else onNavigate(mod.id === 'partdna' ? 'discover' : 'modules');
+                  }}
+                  className="text-left p-3.5 rounded-lg border border-[#09090B]/10 dark:border-[#F4F4F2]/10 bg-[#F4F4F2]/70 dark:bg-[#18181B]/70 hover:border-[#09090B]/40 dark:hover:border-[#B8F34A]/50 transition-colors cursor-pointer space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-bold text-[#09090B] dark:text-[#B8F34A]">
+                      {mod.code}
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-zinc-400" />
+                  </div>
+                  <div className="text-xs font-semibold text-[#09090B] dark:text-[#F4F4F2]">
+                    {mod.title}
+                  </div>
+                  <p className="text-[11px] text-zinc-500 dark:text-[#A1A1AA] leading-snug">
+                    {mod.shortTagline}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Clean 2-Card Workspace Routing (Full directories, maps & operational tools live in internal pages) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div className="p-6 sm:p-7 rounded-xl bg-white dark:bg-[#111114] border border-[#09090B]/10 dark:border-[#F4F4F2]/10 flex flex-col justify-between gap-5">
@@ -676,6 +754,13 @@ export function PublicLanding({
         verifiedCompanyCount={suppliers.length}
         districtCount={36}
         catalogCount={catalogParts.length}
+      />
+      <LiveBreakdownSimulationModal
+        open={simulationOpen}
+        onClose={() => setSimulationOpen(false)}
+        onLaunchLineDown={() => onNavigate('linedown')}
+        onOpenExplorer3D={() => onNavigate('catalog3d')}
+        onOpenMachineQr={() => onNavigate('machines')}
       />
     </div>
   );

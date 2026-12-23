@@ -373,6 +373,18 @@ export interface NearbySupplierOffer {
   isDemo: boolean;
 }
 
+export interface OemEquivalenceLink {
+  id: string;
+  familyLabel: string;
+  sourceBrand: string;
+  sourceCode: string;
+  targetBrand: string;
+  targetCode: string;
+  category: PartCategory;
+  equivalenceLevel: 'exact_drop_in' | 'minor_mod_required';
+  equivalenceNote: string;
+}
+
 export interface PartMatchResult {
   part: CatalogPart;
   matchPercentage: number;
@@ -391,6 +403,7 @@ export interface PartMatchResult {
   missingInfo: string[];
   explanation: string;
   nearbySuppliers: NearbySupplierOffer[];
+  oemEquivalents?: OemEquivalenceLink[];
 }
 
 export interface ParsedSearchIntent {

@@ -195,6 +195,7 @@ export function AnimaticFooter({
             <div className="font-mono text-xs text-zinc-400">Workspaces</div>
             <ul className="space-y-2 text-sm">
               {[
+                { label: 'User Guide', view: 'guide' as LandingNavigateTarget },
                 { label: 'Find Spares', view: 'discover' as LandingNavigateTarget },
                 { label: '3D Assemblies', view: 'catalog3d' as LandingNavigateTarget },
                 { label: 'Nearby Map', view: 'suppliers' as LandingNavigateTarget },

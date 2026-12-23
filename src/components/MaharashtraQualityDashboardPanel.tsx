@@ -367,7 +367,7 @@ export function MaharashtraQualityDashboardPanel({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-[#B8F34A]" />
                 <h3 className="font-display font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
-                  INDIQ 2.0 Verification Reconciliation Audit Log ({correctionAudit.audit_date})
+                  INDIQ Verification Reconciliation Audit Log ({correctionAudit.audit_date})
                 </h3>
               </div>
               <span className="font-mono text-[11px] text-zinc-500">

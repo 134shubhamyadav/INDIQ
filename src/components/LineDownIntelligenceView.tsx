@@ -11,6 +11,8 @@ import {
   Image as ImageIcon,
   Loader2,
   MapPin,
+  Mic,
+  MicOff,
   PackageCheck,
   RefreshCw,
   RotateCcw,
@@ -206,9 +208,57 @@ export function LineDownIntelligenceView({
   const [quoteLeadHours, setQuoteLeadHours] = useState(2);
   const [quoteValidDays, setQuoteValidDays] = useState(2);
   const [quoteNotes, setQuoteNotes] = useState('Ready at dispatch counter — seal and clearance verified.');
+  const [voiceListening, setVoiceListening] = useState(false);
 
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const imgInputRef = useRef<HTMLInputElement>(null);
+
+  const handleToggleVoiceInput = () => {
+    const win = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Rec) {
+      notify('Browser voice dictation unavailable here — try the Hinglish preset note on the right.', 'info');
+      return;
+    }
+    try {
+      const rec = new Rec();
+      rec.lang = 'en-IN';
+      rec.interimResults = false;
+      setVoiceListening(true);
+      rec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
+        if (transcript) {
+          setInputText((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+          notify('Voice transcript captured for deterministic spec extraction.', 'success');
+        }
+      };
+      rec.onerror = () => setVoiceListening(false);
+      rec.onend = () => setVoiceListening(false);
+      rec.start();
+    } catch {
+      setVoiceListening(false);
+      notify('Could not initialize microphone dictation.', 'warning');
+    }
+  };
 
   const loadProcurementState = useCallback(async () => {
     setProcError(null);
@@ -944,14 +994,28 @@ export function LineDownIntelligenceView({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-                Part number, manufacturer, or breakdown description
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+                  Part number, manufacturer, or Hinglish shop-floor breakdown note
+                </label>
+                <button
+                  type="button"
+                  onClick={handleToggleVoiceInput}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                    voiceListening
+                      ? 'border-rose-500 bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'
+                      : 'border-zinc-300 bg-zinc-50 text-zinc-700 hover:border-sky-600 dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-300'
+                  }`}
+                >
+                  {voiceListening ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
+                  <span>{voiceListening ? 'Listening...' : 'Voice Input (EN / Hinglish)'}</span>
+                </button>
+              </div>
               <textarea
                 rows={4}
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                placeholder="e.g. SKF 6205-2RSH deep groove ball bearing 25x52x15mm C3 for Shiroli MIDC conveyor motor, urgent replacement needed"
+                placeholder='e.g. SKF 6205-2RSH 25x52x15mm C3 OR "200mm dome valve ka operating shaft aur 2 inch peetal guide toot gaya"'
                 className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-900 focus:border-sky-500 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-[#09090B] dark:text-zinc-100"
               />
             </div>
@@ -1077,6 +1141,13 @@ export function LineDownIntelligenceView({
                 text: 'Urgent Bosch Rexroth 4WE6 directional solenoid valve 24V DC 315 bar CETOP-3 for Jalgaon press breakdown',
                 district: 'Jalgaon',
                 qty: 2,
+              },
+              {
+                title: 'Hinglish Note: Dome Valve Shaft & 2" Guide',
+                detail: 'Tests Hindi-English shop-floor phrase normalization & valve BOM match',
+                text: '200mm dome valve ka operating shaft aur 2 inch peetal guide toot gaya Kolhapur mein turant chahiye',
+                district: 'Kolhapur',
+                qty: 1,
               },
               {
                 title: 'Conflicting Spec Guardrail Test',
@@ -1293,6 +1364,24 @@ export function LineDownIntelligenceView({
                           {res.differences.map((d, i) => (
                             <span key={i} className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900 dark:bg-amber-950/50 dark:text-amber-300">
                               Δ {d.attribute}: {d.actual} (req {d.requested})
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {res.oemEquivalents && res.oemEquivalents.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          {res.oemEquivalents.slice(0, 2).map((eq) => (
+                            <span
+                              key={eq.id}
+                              title={eq.equivalenceNote}
+                              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-mono ${
+                                eq.equivalenceLevel === 'exact_drop_in'
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                  : 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                              }`}
+                            >
+                              {eq.equivalenceLevel === 'exact_drop_in' ? 'OEM Drop-In:' : 'Minor Mod:'}{' '}
+                              {eq.targetBrand} ({eq.targetCode})
                             </span>
                           ))}
                         </div>

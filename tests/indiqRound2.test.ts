@@ -17,7 +17,7 @@ import { extractSpecsDeterministically } from '../src/lib/specParser';
 import type { OrganizationProfile } from '../src/types/indiq';
 import { GROUND_TRUTH_CASES } from './groundTruthMatching';
 
-describe('INDIQ 2.0 Round 2 — Engineering, Credibility & Security Suite', () => {
+describe('INDIQ Round 2 — Engineering, Credibility & Security Suite', () => {
   it('ground-truth compatibility evaluation achieves 0% false-positive unsafe compatibility rate', () => {
     let tp = 0;
     let fpUnsafe = 0;

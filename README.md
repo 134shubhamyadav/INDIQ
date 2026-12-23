@@ -1,23 +1,22 @@
-# INDIQ 2.0 — The Missing Spare Part
+# INDIQ — Industrial Intelligence Network
 
-> **"From machine breakdown to technically validated spare-part sourcing."**
+> **"Find. Match. Manufacture. Repair. Move."**
 
-INDIQ 2.0 is an industrial sourcing and emergency breakdown procurement platform built for manufacturing clusters across Maharashtra's 36 districts. It combines deterministic engineering specification parsing, hard-constraint compatibility validation, data-provenance transparency, downtime exposure modeling, and end-to-end RFQ → Quotation → Order workflows.
+INDIQ is an integrated industrial intelligence and procurement network built for Maharashtra's 36-district manufacturing ecosystem. It connects component discovery, manufacturing capacity, job work, factory surplus, repair technicians, corridor logistics, and evidence-backed supplier verification on one shared infrastructure.
 
 ---
 
-## Core Capabilities
+## Seven Integrated Modules
 
-- **INDIQ LineDown Intelligence (6-Step Flagship Workflow)**:
-  1. **Identify Component** via part number, natural-language description, PDF technical drawing, or nameplate photo (with file-header validation and strict zero-fabrication rules).
-  2. **Verify Specifications** with explicit, inferred (labeled engineering rules), missing critical, and conflicting specification states, plus inline engineer override controls.
-  3. **Explainable Compatibility Gate** separating engineering constraints from text similarity — hard mismatches (bore/OD/width, `2RS` vs `ZZ` seal/shield, voltage, kW, pressure shortfall, gearbox ratio, nominal DN size, material) are strictly rejected as **Incompatible**.
-  4. **Supplier Discovery & Stock Freshness** with transparent 0–100 ranking breakdowns, stock confirmation timestamps, and clear 7-tier provenance labels.
-  5. **Downtime Cost Intelligence** (transparent editable **Estimate** model with output/hr, margin/unit or hourly loss override, baseline vs emergency ETA comparison, and formula steps).
-  6. **Emergency Procurement** end-to-end RFQ → competing quote comparison (including expired-quote rejection) → order confirmation → fulfillment state machine inside an isolated server-signed demo sandbox, plus 45-minute Express Hold gate-pass pickup.
-- **36-District Maharashtra Industrial Intelligence**: MapLibre GL vector visualization, MIDC registry lookup, and district research coverage tracking.
-- **Interactive 3D Industrial Assemblies**: 24 procedural Three.js mechanical component models for visual inspection.
-- **Server-Signed Isolated Demo Sandbox**: 7 role-specific sandbox sessions issued as short-lived HMAC-signed Bearer tokens held strictly in memory, isolated from production state, and resettable in one click.
+1. **PARTDNA** — Intelligent spare-part identification (text, PDF, nameplate photo), hard-constraint dimensional/seal/voltage compatibility, 3D assemblies, and MIDC stock lookup.
+2. **CAPACITYX** — Manufacturing capacity matching using machine envelopes, tightest tolerance (±mm), supported alloys, and weekly open hours.
+3. **JOBBRIDGE** — Custom CNC/VMC, laser/plasma cutting, welding, sheet metal, moulding, and grinding sharing the exact same non-duplicated capability graph as CAPACITYX.
+4. **SURPLUSX** — Unused sealed spares, excess raw materials (SS316L/EN19), and dead-stock batch recovery with structured negotiation RFQs.
+5. **SERVICEGRAPH** — Advisory-labeled symptom triage (never presented as confirmed diagnosis) and specialist workshop dispatch.
+6. **LOADMESH** — Vehicle bed envelope, tonnage, and return-load corridor matching with transparent straight-line distance disclaimers (no fake GPS).
+7. **TRUSTMESH** — Evidence ledger explicitly separating Verified Facts, Supplier-Declared capabilities, Platform-Derived metrics, Estimates, and Unavailable data without penalizing new unrated suppliers.
+
+Plus an optional modular Python FastAPI ML scaffold (`ml_service/`) controlled by `ML_SERVICE_URL` that falls back cleanly to deterministic TypeScript matching when offline.
 
 ---
 

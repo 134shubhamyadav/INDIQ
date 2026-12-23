@@ -24,6 +24,7 @@ import {
 } from '../data/maharashtraAreas';
 import { apiFetch } from '../lib/apiClient';
 import { runMultiStagePartMatching } from '../lib/matchingEngine';
+import { usePlantOps } from '../lib/plantOpsStore';
 import type {
   CatalogPart,
   ExpressHoldRecord,
@@ -105,7 +106,7 @@ const GROWTH_STAGES = [
   },
 ];
 
-type PilotTab = 'lookup' | 'digitizer' | 'holds' | 'ecosystem';
+type PilotTab = 'lookup' | 'digitizer' | 'holds' | 'surplus' | 'ecosystem';
 
 export function ClusterPilotHubView({
   onOpenExpressHold,
@@ -115,6 +116,7 @@ export function ClusterPilotHubView({
   expressHoldRefreshKey = 0,
 }: ClusterPilotHubViewProps) {
   const { catalogParts, suppliers, inventory, notify } = useIndiq();
+  const { state: plantOps, addDeadStockListing, claimDeadStockTransfer } = usePlantOps();
   const {
     lat: userLat,
     lng: userLng,
@@ -136,6 +138,15 @@ export function ClusterPilotHubView({
   const [holds, setHolds] = useState<ExpressHoldRecord[]>([]);
   const [loadingHolds, setLoadingHolds] = useState(false);
   const [otpDrafts, setOtpDrafts] = useState<Record<string, string>>({});
+
+  // Dead-stock publish form state
+  const [showPublishSurplus, setShowPublishSurplus] = useState(false);
+  const [surplusPartId, setSurplusPartId] = useState('part-ahp-operating-shaft-dv200');
+  const [surplusPlant, setSurplusPlant] = useState('');
+  const [surplusMidc, setSurplusMidc] = useState('Chakan MIDC Phase II');
+  const [surplusQty, setSurplusQty] = useState(2);
+  const [surplusPrice, setSurplusPrice] = useState(7900);
+  const [surplusReason, setSurplusReason] = useState('');
 
   // Sync automatically if user sets GPS or chooses a specific district in LocationRadiusBar
   useEffect(() => {
@@ -406,7 +417,8 @@ export function ClusterPilotHubView({
                 ['lookup', '1. Line-Down Lookup', Search],
                 ['digitizer', '2. Paper Register / Photo Intake', Camera],
                 ['holds', `3. Express Hold Queue (${holds.length})`, KeyRound],
-                ['ecosystem', '4. Pilot Pool & 3-Stage Scale', TrendingUp],
+                ['surplus', `4. Dead-Stock Liquidation (${plantOps.deadStockListings.length})`, Factory],
+                ['ecosystem', '5. Pilot Pool & 3-Stage Scale', TrendingUp],
               ] as const
             ).map(([tabId, label, Icon]) => {
               const isActive = activeTab === tabId;
@@ -814,7 +826,199 @@ export function ClusterPilotHubView({
         </section>
       )}
 
-      {/* TAB 4: CLUSTER ECOSYSTEM PARTICIPANTS & 3-STAGE SCALE PLAYBOOK */}
+      {/* TAB 4: MIDC DEAD-STOCK & SURPLUS LIQUIDATION EXCHANGE */}
+      {activeTab === 'surplus' && (
+        <section className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-zinc-500">
+                Peer-to-Peer MIDC Plant Store Liquidation · 45-Minute Transfer
+              </div>
+              <h2 className="font-display text-xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
+                Dead-Stock &amp; Unused OEM Surplus Exchange
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPublishSurplus((v) => !v)}
+              className="px-3.5 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer"
+            >
+              {showPublishSurplus ? 'Close Listing Form' : 'List Unused OEM Surplus'}
+            </button>
+          </div>
+
+          {showPublishSurplus && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const part = catalogParts.find((p) => p.id === surplusPartId) ?? catalogParts[0];
+                if (!part) return;
+                addDeadStockListing({
+                  partId: part.id,
+                  partSku: part.sku,
+                  partName: part.name,
+                  category: part.category,
+                  plantName: surplusPlant.trim() || 'MIDC Neighboring Manufacturing Unit',
+                  district: selectedDistrict === 'All' ? 'Pune' : selectedDistrict,
+                  midcArea: surplusMidc.trim() || 'Chakan MIDC Phase II',
+                  quantity: Math.max(1, surplusQty),
+                  originalCostInr: part.referencePriceInr,
+                  liquidationPriceInr: Math.max(100, surplusPrice),
+                  condition: 'unused_sealed',
+                  deadStockReason:
+                    surplusReason.trim() || 'Slow-moving OEM stores balance — sealed genuine condition.',
+                  contactPhone: '+91 20 2789 4410',
+                  transferEtaMins: 40,
+                });
+                setShowPublishSurplus(false);
+                setSurplusPlant('');
+                setSurplusReason('');
+                notify(`Published ${part.sku} to MIDC Dead-Stock Exchange.`, 'success');
+              }}
+              className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs"
+            >
+              <label className="space-y-1">
+                <span className="font-semibold text-zinc-500">Catalog Part</span>
+                <select
+                  value={surplusPartId}
+                  onChange={(e) => {
+                    setSurplusPartId(e.target.value);
+                    const p = catalogParts.find((c) => c.id === e.target.value);
+                    if (p) setSurplusPrice(Math.round(p.referencePriceInr * 0.72));
+                  }}
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-[#09090B]"
+                >
+                  {catalogParts.slice(0, 20).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.sku} · {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-zinc-500">Selling Plant / Factory Name</span>
+                <input
+                  type="text"
+                  value={surplusPlant}
+                  onChange={(e) => setSurplusPlant(e.target.value)}
+                  placeholder="e.g. Chakan Precision Engineering Unit-2"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-[#09090B]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-zinc-500">MIDC Zone</span>
+                <input
+                  type="text"
+                  value={surplusMidc}
+                  onChange={(e) => setSurplusMidc(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-[#09090B]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-zinc-500">Surplus Qty</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={surplusQty}
+                  onChange={(e) => setSurplusQty(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 bg-zinc-50 font-mono dark:border-zinc-700 dark:bg-[#09090B]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-zinc-500">Liquidation Price (INR)</span>
+                <input
+                  type="number"
+                  min={100}
+                  value={surplusPrice}
+                  onChange={(e) => setSurplusPrice(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 bg-zinc-50 font-mono dark:border-zinc-700 dark:bg-[#09090B]"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold text-zinc-500">Reason / Condition Note</span>
+                <input
+                  type="text"
+                  value={surplusReason}
+                  onChange={(e) => setSurplusReason(e.target.value)}
+                  placeholder="Line upgraded; genuine factory-sealed OEM spare"
+                  className="w-full px-3 py-2 rounded-lg border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-[#09090B]"
+                />
+              </label>
+              <div className="sm:col-span-2 lg:col-span-3 flex justify-end">
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-lg bg-sky-700 text-white dark:bg-[#B8F34A] dark:text-[#09090B] font-semibold cursor-pointer"
+                >
+                  Publish Dead-Stock Transfer Listing
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {plantOps.deadStockListings.map((ds) => {
+              const discountPct = Math.max(
+                5,
+                Math.round(((ds.originalCostInr - ds.liquidationPriceInr) / Math.max(1, ds.originalCostInr)) * 100)
+              );
+              return (
+                <div
+                  key={ds.id}
+                  className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col justify-between gap-4 text-xs"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between font-mono text-[11px]">
+                      <span className="font-bold text-sky-700 dark:text-[#B8F34A]">{ds.partSku}</span>
+                      <span className="font-semibold text-emerald-700 dark:text-[#B8F34A] tabular-nums">
+                        {discountPct}% OFF · {ds.transferEtaMins}m pickup
+                      </span>
+                    </div>
+                    <h3 className="font-display text-sm font-bold text-[#09090B] dark:text-[#F4F4F2]">
+                      {ds.partName}
+                    </h3>
+                    <div className="text-zinc-600 dark:text-zinc-400">
+                      {ds.plantName} · {ds.midcArea}, {ds.district}
+                    </div>
+                    <p className="text-zinc-500">{ds.deadStockReason}</p>
+                  </div>
+                  <div className="pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-mono font-bold text-sm text-[#09090B] dark:text-[#F4F4F2] tabular-nums">
+                        ₹{ds.liquidationPriceInr.toLocaleString('en-IN')}{' '}
+                        <span className="line-through text-zinc-400 font-normal text-xs">
+                          ₹{ds.originalCostInr.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[11px] text-zinc-500">
+                        {ds.quantity} qty · {ds.condition.replace('_', ' ')}
+                      </div>
+                    </div>
+                    {ds.claimedByPlant ? (
+                      <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-[#B8F34A]">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Transfer Locked
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          claimDeadStockTransfer(ds.id, 'Emergency Plant Maintenance Unit');
+                          notify(`Reserved ${ds.partSku} from ${ds.midcArea} for 45-min transfer.`, 'success');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#B8F34A] text-[#09090B] font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        Request 45m Transfer
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* TAB 5: CLUSTER ECOSYSTEM PARTICIPANTS & 3-STAGE SCALE PLAYBOOK */}
       {activeTab === 'ecosystem' && (
         <div className="space-y-10">
           <section className="space-y-4">

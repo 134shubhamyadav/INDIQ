@@ -10,6 +10,7 @@ import type {
   InventoryStatus,
   MatchBreakdownItem,
   NearbySupplierOffer,
+  OemEquivalenceLink,
   ParsedSearchIntent,
   PartCategory,
   PartMatchResult,
@@ -40,6 +41,130 @@ const SYNONYM_MAP: Record<string, string[]> = {
   valve: ['dome valve', 'knife gate', 'gate valve', 'butterfly valve', 'globe valve', 'check valve', 'pulse valve'],
   boiler: ['steam trap', 'safety relief', 'sight glass', 'pulse-jet', 'baghouse'],
 };
+
+export const OEM_CROSS_BRAND_GRAPH: OemEquivalenceLink[] = [
+  {
+    id: 'oem-brg-6205-skf-fag',
+    familyLabel: 'ISO 6205-2RS (25x52x15mm)',
+    sourceBrand: 'SKF',
+    sourceCode: '6205-2RSH',
+    targetBrand: 'FAG / Schaeffler',
+    targetCode: '6205-2RSR',
+    category: 'Bearings',
+    equivalenceLevel: 'exact_drop_in',
+    equivalenceNote: 'Identical ISO 15 boundary dimensions (25x52x15mm), nitrile lip seal, CN clearance.',
+  },
+  {
+    id: 'oem-brg-6205-timken-nbc',
+    familyLabel: 'ISO 6205-2RS (25x52x15mm)',
+    sourceBrand: 'SKF',
+    sourceCode: '6205-2RSH',
+    targetBrand: 'NBC / Timken',
+    targetCode: '6205-2RS',
+    category: 'Bearings',
+    equivalenceLevel: 'exact_drop_in',
+    equivalenceNote: 'Direct domestic & global drop-in with matching P0 tolerance and dynamic load rating.',
+  },
+  {
+    id: 'oem-brg-6206-c3',
+    familyLabel: 'ISO 6206-2RS C3 (30x62x16mm)',
+    sourceBrand: 'SKF',
+    sourceCode: '6206-2RSH/C3',
+    targetBrand: 'FAG / NSK',
+    targetCode: '6206-2RSR-C3 / 6206DDU-C3',
+    category: 'Bearings',
+    equivalenceLevel: 'exact_drop_in',
+    equivalenceNote: 'Matches C3 radial internal clearance for elevated motor/fan shaft operating temperatures.',
+  },
+  {
+    id: 'oem-brg-22210-c3',
+    familyLabel: 'Spherical Roller 22210 (50x90x23mm)',
+    sourceBrand: 'SKF',
+    sourceCode: '22210 E/C3',
+    targetBrand: 'FAG / Timken',
+    targetCode: '22210-E1-XL-C3',
+    category: 'Bearings',
+    equivalenceLevel: 'exact_drop_in',
+    equivalenceNote: 'W33 lubrication groove + E1 heavy-load cage drop-in equivalent.',
+  },
+  {
+    id: 'oem-ahp-dv200-clyde-mb',
+    familyLabel: 'DN200 Ash Dome Valve Internals',
+    sourceBrand: 'Clyde Bergemann',
+    sourceCode: 'DV-200 OEM Internals',
+    targetBrand: 'Macawber Beekay / AshTech OEM',
+    targetCode: 'MB-DV200-KIT (Shaft + 2" & 1.5" Guides)',
+    category: 'Ash Handling Spares',
+    equivalenceLevel: 'minor_mod_required',
+    equivalenceNote: 'Check shaft keyway width (12mm vs 14mm) and stuffing-box gland follower clearance on retrofit.',
+  },
+  {
+    id: 'oem-ahp-dv200-seal',
+    familyLabel: 'DN200 Dome Valve Inflatable Seal',
+    sourceBrand: 'Clyde Bergemann',
+    sourceCode: 'DN200-EPDM-SEAL',
+    targetBrand: 'Macawber / UCC Pneumatic',
+    targetCode: 'DV200-INF-EPDM-350',
+    category: 'Ash Handling Spares',
+    equivalenceLevel: 'exact_drop_in',
+    equivalenceNote: 'Matches DN200 groove profile and 6 bar inflation pressure rating (EPDM 180C / Silicone 230C option).',
+  },
+  {
+    id: 'oem-vlv-audco-lt',
+    familyLabel: 'DN150/DN200 Flanged Process Valve',
+    sourceBrand: 'Audco (L&T Valves)',
+    sourceCode: 'ASME B16.5 #150',
+    targetBrand: 'KSB Valves / Dembla',
+    targetCode: 'BOA-W / Class 150 Equivalent',
+    category: 'Industrial Valves',
+    equivalenceLevel: 'minor_mod_required',
+    equivalenceNote: 'Face-to-face ASME B16.10 matches; verify ISO 5211 top-flange drilling if re-using existing actuator.',
+  },
+  {
+    id: 'oem-mtr-siemens-abb-cg',
+    familyLabel: 'IE3 415V 1440 RPM Induction Motor',
+    sourceBrand: 'Siemens',
+    sourceCode: '1LE1 / 1LA7 IEC Frame',
+    targetBrand: 'ABB / Crompton Greaves / Kirloskar',
+    targetCode: 'M2BAX / Apex IE3 Matched IEC',
+    category: 'Motors',
+    equivalenceLevel: 'exact_drop_in',
+    equivalenceNote: 'Standardized IEC 60072 foot/flange mounting, shaft extension, and 415V 50Hz IE3 efficiency.',
+  },
+  {
+    id: 'oem-hyd-rexroth-yuken',
+    familyLabel: 'CETOP-3 (NG6) 24V DC Directional Valve',
+    sourceBrand: 'Bosch Rexroth',
+    sourceCode: '4WE6D6X/EG24N9K4',
+    targetBrand: 'Yuken / Eaton Vickers',
+    targetCode: 'DSG-01-3C2-D24 / DG4V-3-2C',
+    category: 'Hydraulic Components',
+    equivalenceLevel: 'exact_drop_in',
+    equivalenceNote: 'ISO 4401-03 (CETOP-3) subplate porting and 24V DC DIN connector match; verify spool center code.',
+  },
+];
+
+export function findOemCrossBrandEquivalents(part: CatalogPart): OemEquivalenceLink[] {
+  const blob = `${part.sku} ${part.mpn} ${part.altMpns.join(' ')} ${part.name} ${part.subType} ${part.manufacturer}`.toLowerCase();
+  const baseBearing = part.mpn.match(/(6004|6005|6203|6204|6205|6206|6207|6208|6304|6305|6306|6308|22210|30206)/)?.[1];
+  return OEM_CROSS_BRAND_GRAPH.filter((link) => {
+    if (link.category !== part.category) return false;
+    if (baseBearing && link.familyLabel.includes(baseBearing)) return true;
+    if (link.category === 'Ash Handling Spares' && (blob.includes('dome') || blob.includes('dv-200') || blob.includes('dn200') || blob.includes('guide') || blob.includes('operating shaft'))) {
+      return link.id.includes('dv200');
+    }
+    if (link.category === 'Industrial Valves' && (blob.includes('dn200') || blob.includes('dn150') || blob.includes('body') || blob.includes('bonnet') || blob.includes('valve'))) {
+      return true;
+    }
+    if (link.category === 'Motors' && (blob.includes('ie3') || blob.includes('415v') || blob.includes('motor'))) {
+      return true;
+    }
+    if (link.category === 'Hydraulic Components' && (blob.includes('4we') || blob.includes('dsg') || blob.includes('cetop') || blob.includes('24v'))) {
+      return true;
+    }
+    return false;
+  });
+}
 
 const LOCATION_ALIASES: Array<{ keywords: string[]; label: string; lat: number; lng: number }> = [
   { keywords: ['lohar chawl', 'kalbadevi'], label: 'Lohar Chawl & Kalbadevi (South Mumbai)', lat: 18.9475, lng: 72.8331 },
@@ -1051,6 +1176,7 @@ export function runMultiStagePartMatching(options: {
       missingInfo,
       explanation: explanationParts.join(' '),
       nearbySuppliers: offers,
+      oemEquivalents: findOemCrossBrandEquivalents(part),
     });
   }
 

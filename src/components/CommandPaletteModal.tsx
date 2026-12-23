@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
   BellRing,
+  BookOpen,
   Box,
   Building2,
   Compass,
@@ -14,6 +15,7 @@ import {
   Map as MapIcon,
   MapPin,
   Moon,
+  QrCode,
   Scale,
   ScrollText,
   Search,
@@ -29,10 +31,12 @@ import type { AdminTab } from './AdminDashboard';
 export type CommandView =
   | 'landing'
   | 'linedown'
+  | 'modules'
   | 'pilot'
   | 'board'
   | 'discover'
   | 'catalog3d'
+  | 'machines'
   | 'parser'
   | 'alerts'
   | 'suppliers'
@@ -41,6 +45,7 @@ export type CommandView =
   | 'compare'
   | 'network'
   | 'register-org'
+  | 'guide'
   | 'about'
   | 'auth'
   | 'workspace';
@@ -113,6 +118,15 @@ export function CommandPaletteModal({
         action: () => onNavigate('landing'),
       },
       {
+        id: 'nav-guide',
+        group: 'DISCOVER',
+        title: 'Platform User Guide & Manual',
+        subtitle: 'Role-based quick start, 7-module handbook, workflows & FAQ',
+        keywords: 'guide manual help docs tutorial how to use onboarding handbook',
+        icon: BookOpen,
+        action: () => onNavigate('guide'),
+      },
+      {
         id: 'nav-linedown',
         group: 'DISCOVER',
         title: 'INDIQ LineDown Intelligence (6-Step Workflow)',
@@ -120,6 +134,15 @@ export function CommandPaletteModal({
         keywords: 'linedown breakdown intelligence flagship workflow bearing failure rfq downtime',
         icon: Zap,
         action: () => onNavigate('linedown'),
+      },
+      {
+        id: 'nav-modules',
+        group: 'DISCOVER',
+        title: '7-Module Network Hub (CAPACITYX · JOBBRIDGE · SERVICEGRAPH · LOADMESH · TRUSTMESH)',
+        subtitle: 'Match manufacturing capacity, CNC job work, surplus stock, repair dispatch, freight loads & TrustMesh audits',
+        keywords: 'capacityx jobbridge surplusx servicegraph loadmesh trustmesh cnc laser welding repair logistics truck',
+        icon: Factory,
+        action: () => onNavigate('modules'),
       },
       {
         id: 'nav-pilot',
@@ -147,6 +170,15 @@ export function CommandPaletteModal({
         keywords: '3d catalog models exploded bearing motor pump gearbox valve compressor conveyor',
         icon: Box,
         action: () => onNavigate('catalog3d'),
+      },
+      {
+        id: 'nav-machines',
+        group: 'DISCOVER',
+        title: 'Machine QR Tags & 2 AM Scan BOM',
+        subtitle: 'Printable shop-floor machine QR stickers and instant breakdown spare BOM lookup',
+        keywords: 'qr code machine sticker scan bom 2am asset tag dome valve maintenance',
+        icon: QrCode,
+        action: () => onNavigate('machines'),
       },
       {
         id: 'nav-suppliers',

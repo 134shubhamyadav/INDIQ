@@ -1,0 +1,7 @@
+fastapi>=0.115.0
+uvicorn>=0.32.0
+pydantic>=2.10.0
+# Optional real ML upgrades once labeled INDIQ logs reach training threshold:
+# sentence-transformers>=3.3.0
+# faiss-cpu>=1.9.0
+# scikit-learn>=1.6.0

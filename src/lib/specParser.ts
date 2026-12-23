@@ -104,9 +104,61 @@ function getSourceEnum(sourceType: 'pdf' | 'text' | 'image'): SpecFieldSource {
   return 'text_parser';
 }
 
+const HINGLISH_REPLACEMENTS: Array<{ rx: RegExp; english: string; label: string }> = [
+  { rx: /\b(?:toot|tut)\s+gaya\b|\btuta\s+hai\b|\btut\s+gayi\b/gi, english: 'broken breakdown urgent', label: 'toot gaya -> broken (urgent)' },
+  { rx: /\b(?:band\s+pad\s+gaya|band\s+hai|chal\s+nahi\s+raha)\b/gi, english: 'stopped breakdown urgent', label: 'band / chal nahi raha -> breakdown' },
+  { rx: /\b(?:jaam|jam\s+ho\s+gaya|stuck\s+ho\s+gaya)\b/gi, english: 'seized jammed urgent', label: 'jaam -> seized' },
+  { rx: /\b(?:phat\s+gaya|leak\s+ho\s+raha|kat\s+gaya|ghis\s+gaya)\b/gi, english: 'damaged worn leaking urgent', label: 'phat/ghis gaya -> damaged/worn' },
+  { rx: /\b(?:awaaz|awaz|sound)\s+(?:kar\s+raha|aa\s+rahi)\b/gi, english: 'noise vibration fault', label: 'awaaz -> vibration/wear' },
+  { rx: /\b(?:turant|jaldi|abhi|foran)\s+chahiye\b/gi, english: 'urgently required asap', label: 'turant chahiye -> urgent' },
+  { rx: /\b(?:peetal|pital)\b/gi, english: 'bronze brass guide bush', label: 'peetal -> bronze' },
+  { rx: /\b(?:loha|cast\s*iron)\b/gi, english: 'cast iron body', label: 'loha -> cast iron' },
+  { rx: /\b(?:rabar|rubber)\b/gi, english: 'rubber EPDM', label: 'rubber/rabar -> elastomer' },
+  { rx: /\b(?:dhuri|danda)\b/gi, english: 'operating shaft spindle', label: 'dhuri -> shaft' },
+  { rx: /\b(?:pankha)\b/gi, english: 'impeller fan', label: 'pankha -> impeller' },
+  { rx: /\b(?:ba[ie]ring)\b/gi, english: 'bearing', label: 'bairing -> bearing' },
+  { rx: /\b(?:motar)\b/gi, english: 'motor', label: 'motar -> motor' },
+  { rx: /\b(?:dedh|1\.5|1-1\/2)\s*inch\b/gi, english: '1.5" 38mm DN40 Guide', label: '1.5 inch -> 1.5" (38mm)' },
+  { rx: /\b2\s*inch\b/gi, english: '2" 50mm DN50 Guide', label: '2 inch -> 2" (50mm)' },
+  { rx: /\b200\s*mm\b/gi, english: '200mm DN200', label: '200mm -> DN200' },
+  { rx: /\b150\s*mm\b/gi, english: '150mm DN150', label: '150mm -> DN150' },
+  { rx: /\b(?:ka|ki|ke|aur|mein|se|hai|chahiye|lagta|wala|wali)\b/gi, english: ' ', label: 'Hinglish connector' },
+];
+
+export function normalizeHinglishMaintenanceText(raw: string): {
+  normalizedText: string;
+  detectedHinglishTerms: string[];
+  normalizedHints: string[];
+  isHinglish: boolean;
+} {
+  let working = raw;
+  const detectedHinglishTerms: string[] = [];
+  const normalizedHints: string[] = [];
+
+  for (const rule of HINGLISH_REPLACEMENTS) {
+    const match = working.match(rule.rx);
+    if (match && match.length > 0) {
+      detectedHinglishTerms.push(match[0]);
+      if (rule.label !== 'Hinglish connector') {
+        normalizedHints.push(rule.label);
+      }
+      working = working.replace(rule.rx, ` ${rule.english} `);
+    }
+  }
+
+  const normalizedText = working.replace(/\s+/g, ' ').trim();
+  const isHinglish = normalizedHints.length > 0 || /\b(?:toot|gaya|chahiye|peetal|dhuri|turant|awaaz)\b/i.test(raw);
+  return {
+    normalizedText,
+    detectedHinglishTerms: Array.from(new Set(detectedHinglishTerms)),
+    normalizedHints: Array.from(new Set(normalizedHints)),
+    isHinglish,
+  };
+}
+
 /**
  * Free local deterministic technical specification extractor for maintenance notes,
- * part numbers, PDF text extracts, and OCR/image notes.
+ * part numbers, PDF text extracts, and OCR/image notes (with Hinglish shop-floor support).
  * Distinguishes: explicit, inferred (labeled engineering rule), missing, and conflicting specs.
  * Never silently fabricates unknown values.
  */
@@ -114,13 +166,17 @@ export function extractSpecsDeterministically(
   rawText: string,
   sourceType: 'pdf' | 'text' | 'image'
 ): ExtractedSpecProfile {
-  const cleaned = rawText.replace(/\s+/g, ' ').trim();
+  const hinglish = normalizeHinglishMaintenanceText(rawText);
+  const cleaned = (hinglish.isHinglish ? hinglish.normalizedText : rawText).replace(/\s+/g, ' ').trim();
   const upper = cleaned.toUpperCase();
   const baseIntent = parseQueryDeterministically(cleaned);
   const defaultSource = getSourceEnum(sourceType);
   const specEntries: SpecFieldEntry[] = [];
   const conflicts: SpecConflictItem[] = [];
   const warnings: string[] = [];
+  if (hinglish.isHinglish && hinglish.normalizedHints.length > 0) {
+    warnings.push(`Shop-floor Hinglish parsed: ${hinglish.normalizedHints.join(', ')}.`);
+  }
 
   // 1. Manufacturer detection
   let manufacturer: string | null = null;

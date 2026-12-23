@@ -1,5 +1,5 @@
 /**
- * INDIQ 2.0 Live API, Business-Logic & Security Regression Verification Suite
+ * INDIQ Live API, Business-Logic & Security Regression Verification Suite
  * Executes real HTTP assertions against the running Express server on http://127.0.0.1:3000.
  */
 
@@ -46,7 +46,7 @@ async function acquireDemoHeaders(roleId: string): Promise<Record<string, string
 
 async function main() {
   console.log('══════════════════════════════════════════════════════════════════');
-  console.log(` INDIQ 2.0 LIVE API & SECURITY REGRESSION SUITE (${BASE})`);
+  console.log(` INDIQ LIVE API & SECURITY REGRESSION SUITE (${BASE})`);
   console.log('══════════════════════════════════════════════════════════════════');
 
   // Acquire legitimate server-signed demo tokens

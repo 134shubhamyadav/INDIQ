@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
+  BellRing,
   CheckCircle2,
   Loader2,
+  MessageSquare,
   Plus,
   RefreshCw,
   Send,
@@ -21,7 +23,8 @@ import {
 } from 'recharts';
 import { useIndiq } from '../context/IndiqContext';
 import { MAHARASHTRA_DISTRICTS, MAHARASHTRA_INDUSTRIAL_AREAS } from '../data/maharashtraAreas';
-import { computeFreshnessLabel } from '../lib/matchingEngine';
+import { computeFreshnessLabel, computeStockFreshness } from '../lib/matchingEngine';
+import { usePlantOps } from '../lib/plantOpsStore';
 import {
   ALL_PART_CATEGORIES,
   INVENTORY_STATUS_LABELS,
@@ -32,6 +35,7 @@ import {
 } from '../types/indiq';
 import { AuthOnboardingView } from './AuthOnboardingView';
 import { MessyInventoryImporter } from './MessyInventoryImporter';
+import { RfqSlaCountdownBadge, useSlaClockTick } from './RfqSlaCountdownBadge';
 
 export type SupplierTab =
   | 'overview'
@@ -107,13 +111,47 @@ export function SupplierDashboard({
     useState<SupplierAvailabilityConfirmation>('full_stock');
   const [quoteConfirmedQty, setQuoteConfirmedQty] = useState(1);
   const [quoteValidDays, setQuoteValidDays] = useState(7);
+  const [quoteLockHours, setQuoteLockHours] = useState(12);
+  const [quoteFreight, setQuoteFreight] = useState<'ex_works' | 'delivered'>('ex_works');
+  const [quoteCredit, setQuoteCredit] = useState<'advance' | 'net_15' | 'net_30'>('advance');
   const [quoteNotes, setQuoteNotes] = useState('');
   const [submittingQuote, setSubmittingQuote] = useState(false);
+
+  // Counter-offer & 3PL dispatch drafts
+  const {
+    state: plantOps,
+    upsertQuoteTerms,
+    addCounterOffer,
+    upsertOrderOps,
+    sendFreshnessPing,
+    confirmFreshnessPing,
+  } = usePlantOps();
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, { price: string; note: string }>>({});
+  const [dispatchDrafts, setDispatchDrafts] = useState<
+    Record<string, { vehicleNo: string; ewayBill: string; pincode: string }>
+  >({});
 
   const ownInventory = useMemo(
     () => inventory.filter((i) => !i.isDemo && i.ownerUid === user?.uid),
     [inventory, user?.uid]
   );
+
+  const slaNowMs = useSlaClockTick(1000);
+
+  const sortedIncomingRfqs = useMemo(() => {
+    const rank: Record<RfqRecord['urgency'], number> = {
+      breakdown_critical: 0,
+      urgent_24h: 1,
+      standard: 2,
+    };
+    return [...rfqs].sort((a, b) => {
+      const aOpen = a.status === 'submitted' || a.status === 'viewed' || a.status === 'draft' ? 0 : 1;
+      const bOpen = b.status === 'submitted' || b.status === 'viewed' || b.status === 'draft' ? 0 : 1;
+      if (aOpen !== bOpen) return aOpen - bOpen;
+      if (rank[a.urgency] !== rank[b.urgency]) return rank[a.urgency] - rank[b.urgency];
+      return Date.parse(b.createdAt) - Date.parse(a.createdAt);
+    });
+  }, [rfqs]);
 
   const displayedInventory = ownInventory.length > 0 ? ownInventory : inventory.slice(0, 12);
 
@@ -308,6 +346,11 @@ export function SupplierDashboard({
         validUntil,
         notes: quoteNotes,
       });
+      upsertQuoteTerms(quotingRfq.id, {
+        stockLockHours: quoteLockHours,
+        freightTerm: quoteFreight,
+        creditTerm: quoteCredit,
+      });
       setQuotingRfq(null);
       setQuoteNotes('');
       setQuoteAvailability('full_stock');
@@ -365,9 +408,9 @@ export function SupplierDashboard({
               Urgent Incoming Maharashtra RFQs
             </h2>
             <div className="divide-y divide-zinc-200 dark:divide-zinc-800 text-xs">
-              {rfqs.slice(0, 5).map((r) => (
-                <div key={r.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
+              {sortedIncomingRfqs.slice(0, 5).map((r) => (
+                <div key={r.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="min-w-0">
                     <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
                       {r.rfqNumber} · {r.partName} ({r.quantity} qty)
                     </div>
@@ -375,16 +418,19 @@ export function SupplierDashboard({
                       {r.buyerOrg} · {r.targetDistrict} · {r.urgency.replace('_', ' ')}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuotingRfq(r);
-                      setQuoteUnitPrice(catalogParts.find((p) => p.id === r.partId)?.referencePriceInr ?? 500);
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer self-start sm:self-auto"
-                  >
-                    Submit Quote
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <RfqSlaCountdownBadge rfq={r} nowMs={slaNowMs} compact />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuotingRfq(r);
+                        setQuoteUnitPrice(catalogParts.find((p) => p.id === r.partId)?.referencePriceInr ?? 500);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      Submit Quote
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -560,6 +606,51 @@ export function SupplierDashboard({
             </div>
           </form>
 
+          {/* Stock Freshness Ping Bar */}
+          <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5 text-xs">
+              <div className="flex items-center gap-1.5 font-semibold text-amber-900 dark:text-amber-200">
+                <BellRing className="w-4 h-4 shrink-0" />
+                <span>Supplier Stock Freshness Ping Queue</span>
+              </div>
+              <p className="text-amber-800/80 dark:text-amber-300/80">
+                {
+                  displayedInventory.filter(
+                    (i) => computeStockFreshness(i.lastConfirmedAt, i.status, i.quantity).state !== 'confirmed_recently' &&
+                      plantOps.freshnessPings[i.id]?.status !== 'confirmed_live'
+                  ).length
+                }{' '}
+                listed SKU(s) are older than 3 days. Confirm today so buyers keep high ranking confidence.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  displayedInventory.forEach((inv) =>
+                    sendFreshnessPing(inv.id, inv.supplierId, inv.partSku)
+                  );
+                  notify('Queued stock freshness check ping for displayed inventory.', 'info');
+                }}
+                className="px-3 py-1.5 rounded-lg border border-amber-700/40 bg-white dark:bg-[#09090B] text-xs font-semibold text-amber-900 dark:text-amber-200 cursor-pointer whitespace-nowrap"
+              >
+                Ping Stale SKUs
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  displayedInventory.forEach((inv) =>
+                    confirmFreshnessPing(inv.id, inv.supplierId, inv.partSku)
+                  );
+                  notify('Confirmed all displayed SKUs as live in warehouse today.', 'success');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Confirm All Live Today
+              </button>
+            </div>
+          </div>
+
           {/* Inventory Table */}
           <div className="rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse min-w-[740px]">
@@ -576,6 +667,7 @@ export function SupplierDashboard({
               <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
                 {displayedInventory.map((inv) => {
                   const isOwn = !inv.isDemo && inv.ownerUid === user?.uid;
+                  const pingRec = plantOps.freshnessPings[inv.id];
                   return (
                     <tr key={inv.id}>
                       <td className="p-3.5">
@@ -594,40 +686,45 @@ export function SupplierDashboard({
                       </td>
                       <td className="p-3.5">{INVENTORY_STATUS_LABELS[inv.status]}</td>
                       <td className="p-3.5 font-mono text-zinc-600 dark:text-zinc-300">
-                        {computeFreshnessLabel(inv.lastConfirmedAt)}
+                        {pingRec?.status === 'confirmed_live'
+                          ? 'Confirmed live today'
+                          : pingRec?.status === 'ping_sent'
+                            ? 'Ping sent · awaiting reply'
+                            : computeFreshnessLabel(inv.lastConfirmedAt)}
                       </td>
-                      <td className="p-3.5 text-right space-x-2">
-                        {isOwn ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void updateInventoryRecord(inv.id, {
-                                  quantity: inv.quantity,
-                                  unitPriceInr: inv.unitPriceInr,
-                                  moq: inv.moq,
-                                  leadTimeHours: inv.leadTimeHours,
-                                  status: inv.status,
-                                  isSurplus: inv.isSurplus,
-                                  isShared: true,
-                                })
-                              }
-                              className="inline-flex items-center gap-1 font-semibold text-[#09090B] dark:text-[#B8F34A] hover:underline cursor-pointer"
-                            >
-                              <RefreshCw className="w-3 h-3" />
-                              Re-confirm Today
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void removeInventoryRecord(inv.id)}
-                              className="inline-flex items-center gap-1 font-semibold text-rose-600 hover:underline cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                              Delete
-                            </button>
-                          </>
-                        ) : (
-                          <span className="text-zinc-400">Sample Reference</span>
+                      <td className="p-3.5 text-right space-x-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            confirmFreshnessPing(inv.id, inv.supplierId, inv.partSku);
+                            if (isOwn) {
+                              void updateInventoryRecord(inv.id, {
+                                quantity: inv.quantity,
+                                unitPriceInr: inv.unitPriceInr,
+                                moq: inv.moq,
+                                leadTimeHours: inv.leadTimeHours,
+                                status: inv.status,
+                                isSurplus: inv.isSurplus,
+                                isShared: true,
+                              });
+                            } else {
+                              notify(`Confirmed ${inv.partSku} stock live today.`, 'success');
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 font-semibold text-[#09090B] dark:text-[#B8F34A] hover:underline cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          Confirm Stock
+                        </button>
+                        {isOwn && (
+                          <button
+                            type="button"
+                            onClick={() => void removeInventoryRecord(inv.id)}
+                            className="inline-flex items-center gap-1 font-semibold text-rose-600 hover:underline cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            Delete
+                          </button>
                         )}
                       </td>
                     </tr>
@@ -741,16 +838,21 @@ export function SupplierDashboard({
 
       {activeTab === 'rfqs' && (
         <div className="space-y-4">
-          <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
-            Incoming Open RFQs ({rfqs.length})
-          </h1>
+          <div className="space-y-1">
+            <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
+              Incoming Open RFQs ({sortedIncomingRfqs.length})
+            </h1>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              Breakdown Critical RFQs carry a 2h quote SLA (+5% expedited bonus within 45m); Urgent 24h RFQs carry a 6h SLA (+3% express bonus within 2h).
+            </p>
+          </div>
           <div className="grid grid-cols-1 gap-4">
-            {rfqs.map((r) => (
+            {sortedIncomingRfqs.map((r) => (
               <div
                 key={r.id}
-                className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
               >
-                <div className="space-y-1 text-xs">
+                <div className="space-y-1 text-xs min-w-0">
                   <div className="font-mono text-[#09090B] dark:text-[#B8F34A] font-semibold">
                     {r.rfqNumber} · {r.urgency.replace('_', ' ').toUpperCase()} · {r.status.toUpperCase()}
                     {r.isDemo ? ' · DEMO' : ''}
@@ -763,17 +865,20 @@ export function SupplierDashboard({
                   </div>
                   {r.technicalNotes && <div className="text-zinc-600 dark:text-zinc-300">Notes: {r.technicalNotes}</div>}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuotingRfq(r);
-                    setQuoteUnitPrice(catalogParts.find((p) => p.id === r.partId)?.referencePriceInr ?? 500);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer shrink-0"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Submit Quotation
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <RfqSlaCountdownBadge rfq={r} nowMs={slaNowMs} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuotingRfq(r);
+                      setQuoteUnitPrice(catalogParts.find((p) => p.id === r.partId)?.referencePriceInr ?? 500);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Submit Quotation
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -783,35 +888,102 @@ export function SupplierDashboard({
       {activeTab === 'quotations' && (
         <div className="space-y-4">
           <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
-            Submitted Quotations ({quotations.length})
+            Submitted Quotations &amp; Counter-Offer Inbox ({quotations.length})
           </h1>
           <div className="divide-y divide-zinc-200 dark:divide-zinc-800 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800">
-            {quotations.map((q) => (
-              <div key={q.id} className="p-4 flex items-center justify-between gap-4 text-xs">
-                <div>
-                  <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
-                    {q.rfqNumber} · {q.partName}
-                    {q.isDemo ? ' · DEMO' : ''}
-                  </div>
-                  <div className="text-zinc-500 font-mono">
-                    {q.supplierName} · ₹{q.unitPriceInr.toLocaleString('en-IN')} × {q.confirmedQuantity ?? q.quantity} · Lead {q.leadTimeHours}h ·{' '}
-                    {q.availabilityConfirmation === 'partial_stock'
-                      ? 'Partial stock confirmed'
-                      : q.availabilityConfirmation === 'source_to_order'
-                        ? 'Available after sourcing'
-                        : q.availabilityConfirmation === 'unavailable'
-                          ? 'Currently unavailable'
+            {quotations.map((q) => {
+              const terms = plantOps.quoteTerms[q.id] ?? plantOps.quoteTerms[q.rfqId];
+              const offersThread = terms?.counterOffers ?? [];
+              const draft = replyDrafts[q.id] ?? { price: String(q.unitPriceInr), note: '' };
+              return (
+                <div key={q.id} className="p-4 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-[#09090B] dark:text-[#F4F4F2]">
+                        {q.rfqNumber} · {q.partName}
+                        {q.isDemo ? ' · DEMO' : ''}
+                      </div>
+                      <div className="text-zinc-500 font-mono">
+                        {q.supplierName} · ₹{q.unitPriceInr.toLocaleString('en-IN')} × {q.confirmedQuantity ?? q.quantity} · Lead {q.leadTimeHours}h ·{' '}
+                        {terms
+                          ? `${terms.freightTerm === 'delivered' ? 'Delivered Plant Gate' : 'Ex-Works MIDC'} · ${terms.creditTerm.replace('_', ' ').toUpperCase()} · Lock ${terms.stockLockHours}h`
                           : INVENTORY_STATUS_LABELS[q.availabilityStatus]}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-mono font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
+                        ₹{q.totalPriceInr.toLocaleString('en-IN')}
+                      </div>
+                      <div className="font-mono uppercase text-[#09090B] dark:text-[#B8F34A] font-semibold">
+                        {q.status}
+                      </div>
+                    </div>
                   </div>
+
+                  {offersThread.length > 0 && (
+                    <div className="rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-800 p-2.5 space-y-1">
+                      {offersThread.map((msg) => (
+                        <div key={msg.id} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span>
+                            <strong className="uppercase font-mono">{msg.byRole}:</strong> {msg.note || 'Revised quote'}
+                          </span>
+                          <span className="font-mono font-semibold text-sky-700 dark:text-[#B8F34A] tabular-nums">
+                            ₹{msg.proposedUnitPriceInr.toLocaleString('en-IN')}/unit
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {q.status === 'submitted' && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <MessageSquare className="w-3.5 h-3.5 text-zinc-400" />
+                      <input
+                        type="number"
+                        min={1}
+                        value={draft.price}
+                        onChange={(e) =>
+                          setReplyDrafts((prev) => ({
+                            ...prev,
+                            [q.id]: { ...draft, price: e.target.value },
+                          }))
+                        }
+                        placeholder="Revised ₹/unit"
+                        className="w-28 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 font-mono dark:border-zinc-700 dark:bg-[#09090B]"
+                      />
+                      <input
+                        type="text"
+                        value={draft.note}
+                        onChange={(e) =>
+                          setReplyDrafts((prev) => ({
+                            ...prev,
+                            [q.id]: { ...draft, note: e.target.value },
+                          }))
+                        }
+                        placeholder="Supplier counter-offer / delivery assurance..."
+                        className="flex-1 min-w-[180px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 dark:border-zinc-700 dark:bg-[#09090B]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addCounterOffer(q.id, {
+                            byRole: 'supplier',
+                            senderName: q.supplierName,
+                            proposedUnitPriceInr: Number(draft.price) || q.unitPriceInr,
+                            note: draft.note || 'Confirmed revised commercial offer.',
+                          });
+                          setReplyDrafts((prev) => ({ ...prev, [q.id]: { ...draft, note: '' } }));
+                          notify('Posted supplier counter-offer response.', 'success');
+                        }}
+                        className="px-3 py-1 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        Send Counter-Offer
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <div className="text-right">
-                  <div className="font-mono font-bold text-sm text-[#09090B] dark:text-[#F4F4F2]">
-                    ₹{q.totalPriceInr.toLocaleString('en-IN')}
-                  </div>
-                  <div className="font-mono uppercase text-[#09090B] dark:text-[#B8F34A] font-semibold">{q.status}</div>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -819,55 +991,113 @@ export function SupplierDashboard({
       {activeTab === 'orders' && (
         <div className="space-y-4">
           <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
-            Dispatch & Fulfillment Orders ({orders.length})
+            Dispatch &amp; 3PL Fulfillment Orders ({orders.length})
           </h1>
           <div className="grid grid-cols-1 gap-4">
-            {orders.map((ord) => (
-              <div
-                key={ord.id}
-                className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
-              >
-                <div>
-                  <div className="font-mono font-semibold text-[#09090B] dark:text-[#B8F34A]">
-                    {ord.orderNumber} · {ord.status.replace('_', ' ').toUpperCase()}
-                    {ord.isDemo ? ' · DEMO' : ''}
+            {orders.map((ord) => {
+              const ops = plantOps.orderOps[ord.id];
+              const draft = dispatchDrafts[ord.id] ?? {
+                vehicleNo: ops?.vehicleNo ?? 'MH-14-GU-4821',
+                ewayBill: ops?.ewayBill ?? `EWB-${ord.id.slice(-6).toUpperCase()}`,
+                pincode: ops?.pickupPincode ?? '411026',
+              };
+              return (
+                <div
+                  key={ord.id}
+                  className="p-5 rounded-xl bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 space-y-3 text-xs"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div>
+                      <div className="font-mono font-semibold text-[#09090B] dark:text-[#B8F34A]">
+                        {ord.orderNumber} · {(ops?.logisticsStage ?? ord.status).replace('_', ' ').toUpperCase()}
+                        {ord.isDemo ? ' · DEMO' : ''}
+                      </div>
+                      <div className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
+                        {ord.partName} ({ord.quantity} qty)
+                      </div>
+                      <div className="text-zinc-500">
+                        Buyer: {ord.buyerOrg} · {ord.deliveryDistrict} · ₹{ord.totalPriceInr.toLocaleString('en-IN')}
+                        {ops?.ewayBill ? ` · e-Way: ${ops.ewayBill}` : ''}
+                        {ops?.vehicleNo ? ` · Vehicle: ${ops.vehicleNo}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(['packed', 'dispatched', 'in_transit', 'gate_in'] as const).map((stg) => (
+                        <button
+                          key={stg}
+                          type="button"
+                          onClick={() => {
+                            upsertOrderOps(ord.id, {
+                              logisticsStage: stg,
+                              vehicleNo: draft.vehicleNo,
+                              ewayBill: draft.ewayBill,
+                              pickupPincode: draft.pincode,
+                              etaLabel: stg === 'in_transit' ? 'ETA ~90 mins to Buyer Gate' : undefined,
+                            });
+                            if (!ord.isDemo && ord.supplierUid === user?.uid && (stg === 'dispatched' || stg === 'in_transit')) {
+                              void advanceOrderStatus(ord.id, stg);
+                            } else {
+                              notify(`Order ${ord.orderNumber} marked ${stg.replace('_', ' ')}.`, 'success');
+                            }
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg border font-semibold cursor-pointer whitespace-nowrap ${
+                            ops?.logisticsStage === stg
+                              ? 'border-sky-600 bg-sky-600 text-white dark:border-[#B8F34A] dark:bg-[#B8F34A] dark:text-[#09090B]'
+                              : 'border-zinc-200 dark:border-zinc-700 hover:border-zinc-400'
+                          }`}
+                        >
+                          {stg.replace('_', ' ')}
+                        </button>
+                      ))}
+                      {ord.status === 'delivered' && (
+                        <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold">
+                          <CheckCircle2 className="w-4 h-4" />
+                          Fulfilled
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="font-display text-base font-bold text-[#09090B] dark:text-[#F4F4F2]">
-                    {ord.partName} ({ord.quantity} qty)
-                  </div>
-                  <div className="text-zinc-500">
-                    Buyer: {ord.buyerOrg} · {ord.deliveryDistrict} · ₹{ord.totalPriceInr.toLocaleString('en-IN')}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                    <input
+                      type="text"
+                      value={draft.vehicleNo}
+                      onChange={(e) =>
+                        setDispatchDrafts((prev) => ({
+                          ...prev,
+                          [ord.id]: { ...draft, vehicleNo: e.target.value },
+                        }))
+                      }
+                      placeholder="Vehicle No (e.g. MH-14-GU-4821)"
+                      className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono dark:border-zinc-700 dark:bg-[#09090B]"
+                    />
+                    <input
+                      type="text"
+                      value={draft.ewayBill}
+                      onChange={(e) =>
+                        setDispatchDrafts((prev) => ({
+                          ...prev,
+                          [ord.id]: { ...draft, ewayBill: e.target.value },
+                        }))
+                      }
+                      placeholder="e-Way Bill Ref"
+                      className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono dark:border-zinc-700 dark:bg-[#09090B]"
+                    />
+                    <input
+                      type="text"
+                      value={draft.pincode}
+                      onChange={(e) =>
+                        setDispatchDrafts((prev) => ({
+                          ...prev,
+                          [ord.id]: { ...draft, pincode: e.target.value },
+                        }))
+                      }
+                      placeholder="Dispatch MIDC Pincode"
+                      className="rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono dark:border-zinc-700 dark:bg-[#09090B]"
+                    />
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  {!ord.isDemo && ord.supplierUid === user?.uid && ord.status === 'confirmed' && (
-                    <button
-                      type="button"
-                      onClick={() => void advanceOrderStatus(ord.id, 'dispatched')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer"
-                    >
-                      <Truck className="w-3.5 h-3.5" />
-                      Mark Dispatched
-                    </button>
-                  )}
-                  {!ord.isDemo && ord.supplierUid === user?.uid && ord.status === 'dispatched' && (
-                    <button
-                      type="button"
-                      onClick={() => void advanceOrderStatus(ord.id, 'in_transit')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#09090B] dark:bg-[#B8F34A] text-[#F4F4F2] dark:text-[#09090B] font-semibold cursor-pointer"
-                    >
-                      Mark In Transit
-                    </button>
-                  )}
-                  {ord.status === 'delivered' && (
-                    <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold">
-                      <CheckCircle2 className="w-4 h-4" />
-                      Fulfilled
-                    </span>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -903,14 +1133,15 @@ export function SupplierDashboard({
             onSubmit={handleSubmitQuote}
             className="bg-white dark:bg-[#111317] border border-zinc-200 dark:border-zinc-800 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
           >
-            <div className="flex items-start justify-between">
-              <div>
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1.5 min-w-0">
                 <div className="text-xs font-mono text-[#09090B] dark:text-[#B8F34A]">Quote for {quotingRfq.rfqNumber}</div>
-                <h3 className="font-display font-bold text-base text-[#09090B] dark:text-[#F4F4F2] mt-0.5">
+                <h3 className="font-display font-bold text-base text-[#09090B] dark:text-[#F4F4F2]">
                   {quotingRfq.partName} ({quotingRfq.quantity} qty)
                 </h3>
+                <RfqSlaCountdownBadge rfq={quotingRfq} nowMs={slaNowMs} />
               </div>
-              <button type="button" onClick={() => setQuotingRfq(null)} className="text-zinc-400 cursor-pointer">
+              <button type="button" onClick={() => setQuotingRfq(null)} className="text-zinc-400 cursor-pointer shrink-0">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1002,6 +1233,53 @@ export function SupplierDashboard({
                     onChange={(e) => setQuoteValidDays(Math.max(1, Math.min(60, Number(e.target.value) || 7)))}
                     className="w-full px-3 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
                   />
+                </div>
+              </div>
+            )}
+
+            {quoteAvailability !== 'unavailable' && (
+              <div className="grid grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Stock Lock (hrs)
+                  </label>
+                  <select
+                    value={quoteLockHours}
+                    onChange={(e) => setQuoteLockHours(Number(e.target.value))}
+                    className="w-full px-2.5 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                  >
+                    <option value={6}>6h Express</option>
+                    <option value={12}>12h Lock</option>
+                    <option value={24}>24h Hold</option>
+                    <option value={48}>48h Reserve</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Freight
+                  </label>
+                  <select
+                    value={quoteFreight}
+                    onChange={(e) => setQuoteFreight(e.target.value as 'ex_works' | 'delivered')}
+                    className="w-full px-2.5 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
+                  >
+                    <option value="ex_works">Ex-Works MIDC</option>
+                    <option value="delivered">Delivered Gate</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-600 dark:text-zinc-400 mb-1">
+                    Credit Terms
+                  </label>
+                  <select
+                    value={quoteCredit}
+                    onChange={(e) => setQuoteCredit(e.target.value as 'advance' | 'net_15' | 'net_30')}
+                    className="w-full px-2.5 py-2 rounded-lg bg-zinc-50 dark:bg-[#09090B] border border-zinc-200 dark:border-zinc-700"
+                  >
+                    <option value="advance">Advance</option>
+                    <option value="net_15">Net 15 Days</option>
+                    <option value="net_30">Net 30 Days</option>
+                  </select>
                 </div>
               </div>
             )}

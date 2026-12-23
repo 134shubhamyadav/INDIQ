@@ -201,7 +201,7 @@ export function AuthOnboardingView({ onComplete }: AuthOnboardingViewProps) {
       <div className="rounded-xl border border-zinc-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-[#111317] sm:p-8 space-y-6">
         <div className="space-y-1.5">
           <div className="text-xs font-mono font-semibold uppercase tracking-[0.14em] text-sky-700 dark:text-[#B8F34A]">
-            INDIQ 2.0 Enterprise Authentication & Sandbox
+            INDIQ Enterprise Authentication & Sandbox
           </div>
           <h1 className="font-display text-2xl font-bold text-[#09090B] dark:text-[#F4F4F2]">
             {user

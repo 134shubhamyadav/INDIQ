@@ -659,7 +659,7 @@ async function runValidationSuite() {
 
   // Print structured report
   console.log('\n══════════════════════════════════════════════════════════════════');
-  console.log(' INDIQ 2.0 AUTOMATED DATA & 3D CATALOGUE VALIDATION SUITE');
+  console.log(' INDIQ AUTOMATED DATA & 3D CATALOGUE VALIDATION SUITE');
   console.log('══════════════════════════════════════════════════════════════════');
 
   let passedCount = 0;
