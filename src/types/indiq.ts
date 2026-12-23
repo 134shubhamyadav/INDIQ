@@ -697,6 +697,7 @@ export interface ExpressHoldRecord {
   supplierArea: string;
   supplierDistrict: string;
   distanceKm: number | null;
+  requesterUid?: string;
   requesterOrg: string;
   requesterContact: string;
   machineLineNote: string;

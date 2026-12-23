@@ -216,6 +216,8 @@ function reorderByIds<T>(
 export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
   router: express.Router;
   resetDemoNetworkState: () => void;
+  getLiveStateSnapshot: () => NetworkOpsState;
+  getDemoStateSnapshot: () => NetworkOpsState;
 } {
   const router = express.Router();
   const persistentState: NetworkOpsState = loadPersistentNetworkOpsState();
@@ -905,7 +907,23 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
       res.status(404).json({ error: 'Service RFQ not found.' });
       return;
     }
+    if (!isDemo && rfq.buyerUid === authUser.uid) {
+      res.status(403).json({ error: 'Buyers cannot submit a quotation on their own RFQ.' });
+      return;
+    }
+    if (rfq.status === 'accepted' || rfq.status === 'completed' || rfq.status === 'cancelled') {
+      res.status(409).json({ error: `Cannot quote RFQ in "${rfq.status}" status.` });
+      return;
+    }
     const d = parsed.data;
+    const knownResource = store.resources.find((r) => r.id === d.providerId);
+    const knownFleet = store.logisticsListings.find((l) => l.id === d.providerId);
+    const knownProvider = knownResource ?? knownFleet;
+    if (!isDemo && knownProvider?.ownerUid && knownProvider.ownerUid !== authUser.uid) {
+      res.status(403).json({ error: 'You cannot submit a quote on behalf of another organization resource.' });
+      return;
+    }
+    const canonicalProviderName = knownResource?.companyName || knownFleet?.providerName || d.providerName.trim();
     const now = new Date().toISOString();
     const quote: ServiceQuoteRecord = {
       id: `sqt-${isDemo ? 'demo-' : ''}${Date.now()}-${crypto.randomInt(100, 999)}`,
@@ -914,7 +932,7 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
       module: rfq.module,
       providerUid: authUser.uid,
       providerId: d.providerId,
-      providerName: d.providerName.trim(),
+      providerName: canonicalProviderName,
       quotedPriceInr: d.quotedPriceInr,
       leadTimeDescription: d.leadTimeDescription.trim(),
       technicalNotes: d.technicalNotes.trim(),
@@ -938,11 +956,14 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
     };
     const modId = moduleMap[rfq.module];
     mlEventStore.recordEvent({
+      recordKind: 'telemetry',
       eventCategory: 'quotation',
       eventType: 'service_quote_submitted',
       module: modId,
       actorPseudoId: pseudonymizeActorId(authUser.uid),
       groupId: rfq.id,
+      sourceEntityType: 'service_quote',
+      sourceEntityId: quote.id,
       rfqId: rfq.id,
       supplierId: d.providerId,
       district: rfq.targetDistrict,
@@ -950,10 +971,12 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
         candidateId: d.providerId,
         eligible: true,
         deterministicScore: 78,
-        verifiedIdentity: true,
-        isNewSupplier: true,
+        verifiedIdentity: Boolean(knownProvider),
+        isNewSupplier: !knownProvider,
       }),
       outcomeStatus: 'pending_outcome',
+      verificationStatus: 'not_applicable',
+      trainingEligible: false,
       numericOutcome: d.quotedPriceInr,
       backendUsed: 'deterministic_ts',
       isDemo,
@@ -971,9 +994,17 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
       res.status(404).json({ error: 'Service quote not found.' });
       return;
     }
+    if (quote.status !== 'submitted') {
+      res.status(409).json({ error: `Service quote is already "${quote.status}" and cannot be accepted again.` });
+      return;
+    }
     const rfq = store.serviceRfqs.find((r) => r.id === quote.rfqId);
     if (!rfq) {
       res.status(404).json({ error: 'Associated RFQ not found.' });
+      return;
+    }
+    if (rfq.status === 'accepted' || rfq.status === 'completed' || rfq.status === 'cancelled') {
+      res.status(409).json({ error: `Associated RFQ is already "${rfq.status}".` });
       return;
     }
     if (!isDemo && rfq.buyerUid !== authUser.uid) {
@@ -1006,53 +1037,157 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
       logistics: 'loadmesh',
     };
     const modId = moduleMap[rfq.module];
-    mlEventStore.recordEvent({
-      eventCategory: 'transaction',
-      eventType: 'service_quote_outcome',
-      module: modId,
-      actorPseudoId: pseudonymizeActorId(authUser.uid),
-      groupId: rfq.id,
-      rfqId: rfq.id,
-      supplierId: quote.providerId,
-      district: rfq.targetDistrict,
-      features: extractModuleCandidateFeatures(modId, {
-        candidateId: quote.providerId,
-        eligible: true,
-        deterministicScore: 86,
-        verifiedIdentity: true,
-      }),
-      outcomeStatus: 'positive',
-      numericOutcome: quote.quotedPriceInr,
-      outcomeReason: 'service_quote_accepted',
-      backendUsed: 'deterministic_ts',
-      isDemo,
-    });
+    const isVerifiedWinner =
+      store.resources.some((r) => r.id === quote.providerId) ||
+      store.logisticsListings.some((l) => l.id === quote.providerId);
 
-    for (const comp of competingDeclined) {
-      mlEventStore.recordEvent({
+    mlEventStore.recordEvent(
+      {
+        recordKind: 'verified_outcome',
         eventCategory: 'transaction',
         eventType: 'service_quote_outcome',
         module: modId,
         actorPseudoId: pseudonymizeActorId(authUser.uid),
         groupId: rfq.id,
+        transactionKey: `${modId}:service_quote:${quote.id}:${quote.providerId}`,
+        sourceEntityType: 'service_quote',
+        sourceEntityId: quote.id,
         rfqId: rfq.id,
-        supplierId: comp.providerId,
+        supplierId: quote.providerId,
         district: rfq.targetDistrict,
         features: extractModuleCandidateFeatures(modId, {
-          candidateId: comp.providerId,
+          candidateId: quote.providerId,
           eligible: true,
-          deterministicScore: 72,
-          verifiedIdentity: true,
+          deterministicScore: 86,
+          verifiedIdentity: isVerifiedWinner,
         }),
-        outcomeStatus: 'negative',
-        numericOutcome: comp.quotedPriceInr,
-        outcomeReason: 'competing_quote_selected',
+        outcomeStatus: 'positive',
+        verificationStatus: isVerifiedWinner ? 'verified' : 'manual_verification_required',
+        businessStatus: 'accepted',
+        trainingEligible: !isDemo && isVerifiedWinner,
+        numericOutcome: quote.quotedPriceInr,
+        outcomeReason: 'service_quote_accepted',
+        backendUsed: 'deterministic_ts',
+        isDemo,
+      },
+      { enforceOutcomeUniqueness: true }
+    );
+
+    for (const comp of competingDeclined) {
+      const isVerifiedComp =
+        store.resources.some((r) => r.id === comp.providerId) ||
+        store.logisticsListings.some((l) => l.id === comp.providerId);
+      mlEventStore.recordEvent(
+        {
+          recordKind: 'verified_outcome',
+          eventCategory: 'transaction',
+          eventType: 'service_quote_outcome',
+          module: modId,
+          actorPseudoId: pseudonymizeActorId(authUser.uid),
+          groupId: rfq.id,
+          transactionKey: `${modId}:service_quote:${comp.id}:${comp.providerId}`,
+          sourceEntityType: 'service_quote',
+          sourceEntityId: comp.id,
+          rfqId: rfq.id,
+          supplierId: comp.providerId,
+          district: rfq.targetDistrict,
+          features: extractModuleCandidateFeatures(modId, {
+            candidateId: comp.providerId,
+            eligible: true,
+            deterministicScore: 72,
+            verifiedIdentity: isVerifiedComp,
+          }),
+          outcomeStatus: 'negative',
+          verificationStatus: isVerifiedComp ? 'verified' : 'manual_verification_required',
+          businessStatus: 'rejected',
+          trainingEligible: !isDemo && isVerifiedComp,
+          numericOutcome: comp.quotedPriceInr,
+          outcomeReason: 'competing_quote_selected',
+          backendUsed: 'deterministic_ts',
+          isDemo,
+        },
+        { enforceOutcomeUniqueness: true }
+      );
+    }
+
+    res.json({ quote, rfq, demoSandbox: isDemo });
+  });
+
+  router.patch('/rfqs/:rfqId/status', deps.requireVerifiedUserOrDemo, (req, res) => {
+    const statusSchema = z.object({
+      status: z.enum(['completed', 'cancelled']),
+      reason: z.string().min(5).max(300).optional(),
+    });
+    const parsed = statusSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid RFQ status update payload.' });
+      return;
+    }
+    const isDemo = Boolean(res.locals.isDemoSession);
+    const authUser = res.locals.authUser as { uid: string };
+    const store = getStore(isDemo);
+    const rfq = store.serviceRfqs.find((r) => r.id === req.params.rfqId);
+    if (!rfq) {
+      res.status(404).json({ error: 'Service RFQ not found.' });
+      return;
+    }
+    const acceptedQuote = store.serviceQuotes.find((q) => q.rfqId === rfq.id && q.status === 'accepted');
+    if (
+      !isDemo &&
+      rfq.buyerUid !== authUser.uid &&
+      (!acceptedQuote || acceptedQuote.providerUid !== authUser.uid)
+    ) {
+      res.status(403).json({ error: 'Forbidden: only verified RFQ buyer or accepted provider can update status.' });
+      return;
+    }
+    if (parsed.data.status === 'completed' && rfq.status !== 'accepted') {
+      res.status(409).json({ error: 'Only an accepted service RFQ with an active provider can be marked completed.' });
+      return;
+    }
+    if (rfq.status === 'completed' || rfq.status === 'cancelled') {
+      res.status(409).json({ error: `Service RFQ is already "${rfq.status}".` });
+      return;
+    }
+
+    rfq.status = parsed.data.status;
+    rfq.updatedAt = new Date().toISOString();
+    persistIfLive(isDemo);
+
+    const moduleMap: Record<ServiceRfqRecord['module'], IndiqModuleId> = {
+      part: 'partdna',
+      manufacturing: 'capacityx',
+      surplus: 'surplusx',
+      job_work: 'jobbridge',
+      repair: 'servicegraph',
+      logistics: 'loadmesh',
+    };
+    const modId = moduleMap[rfq.module];
+
+    if (parsed.data.status === 'cancelled') {
+      // Cancellations are tracked explicitly and excluded from supervised binary training
+      mlEventStore.recordEvent({
+        recordKind: 'verified_outcome',
+        eventCategory: 'transaction',
+        eventType: 'service_rfq_cancelled',
+        module: modId,
+        actorPseudoId: pseudonymizeActorId(authUser.uid),
+        groupId: rfq.id,
+        transactionKey: `${modId}:service_rfq:${rfq.id}:${acceptedQuote?.providerId || 'none'}`,
+        sourceEntityType: 'service_rfq',
+        sourceEntityId: rfq.id,
+        rfqId: rfq.id,
+        supplierId: acceptedQuote?.providerId,
+        outcomeStatus: 'cancelled',
+        verificationStatus: 'verified',
+        businessStatus: 'cancelled',
+        trainingEligible: false,
+        outcomeReason: parsed.data.reason || 'rfq_cancelled_by_buyer',
         backendUsed: 'deterministic_ts',
         isDemo,
       });
     }
 
-    res.json({ quote, rfq, demoSandbox: isDemo });
+    res.json({ rfq, demoSandbox: isDemo });
   });
 
   router.get('/trustmesh/:resourceId', async (req, res) => {
@@ -1095,5 +1230,7 @@ export function createNetworkOpsRouter(deps: NetworkOpsAuthDeps): {
       demoState = buildInitialDemoNetworkState();
       mlEventStore.clearDemoEvents();
     },
+    getLiveStateSnapshot: () => persistentState,
+    getDemoStateSnapshot: () => demoState,
   };
 }

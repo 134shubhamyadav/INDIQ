@@ -475,7 +475,7 @@ export function MlIntelligenceDashboard() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                 <div className="p-3 rounded bg-zinc-50 dark:bg-[#09090B] border border-zinc-200/80 dark:border-zinc-800">
                   <div className="text-zinc-500">Production Labeled</div>
                   <div className="font-mono text-lg font-bold mt-0.5 tabular-nums">
@@ -494,16 +494,43 @@ export function MlIntelligenceDashboard() {
                     {overview.dataSummary.demoEventsIsolated}
                   </div>
                 </div>
+                <div className="p-3 rounded bg-zinc-50 dark:bg-[#09090B] border border-zinc-200/80 dark:border-zinc-800">
+                  <div className="text-zinc-500">Cancelled (Tracked)</div>
+                  <div className="font-mono text-lg font-bold mt-0.5 tabular-nums">
+                    {overview.dataSummary.cancelledOutcomesTotal ?? 0}
+                  </div>
+                </div>
+                <div className="p-3 rounded bg-zinc-50 dark:bg-[#09090B] border border-zinc-200/80 dark:border-zinc-800">
+                  <div className="text-zinc-500">Disputed Quarantined</div>
+                  <div className="font-mono text-lg font-bold mt-0.5 tabular-nums text-rose-600 dark:text-rose-400">
+                    {overview.dataSummary.disputedOutcomesTotal ?? 0}
+                  </div>
+                </div>
+                <div className="p-3 rounded bg-zinc-50 dark:bg-[#09090B] border border-zinc-200/80 dark:border-zinc-800">
+                  <div className="text-zinc-500">Manual Review Needed</div>
+                  <div className="font-mono text-lg font-bold mt-0.5 tabular-nums text-amber-600 dark:text-amber-400">
+                    {overview.dataSummary.manualVerificationTotal ?? 0}
+                  </div>
+                </div>
               </div>
 
               <div className="text-xs text-zinc-600 dark:text-zinc-400 space-y-1.5 border-t border-zinc-100 dark:border-zinc-800 pt-3">
                 <div className="flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Actor IDs are HMAC-SHA256 pseudonymized; raw email, phone &amp; GSTIN stripped.</span>
+                  <span>
+                    Actor IDs use HMAC-SHA256 pseudonymization (raw email, phone, GSTIN &amp; OTPs stripped). Ledger:{' '}
+                    <span className="font-mono">{overview.dataSummary.storageBackend ?? 'ndjson_locked_single_node'}</span>{' '}
+                    · Integrity:{' '}
+                    <span className="font-mono">
+                      {overview.dataSummary.integrityChainValid === false ? 'CHECK FAILED' : 'SHA-256 Verified'}
+                    </span>
+                  </span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Unclicked search impressions stay <span className="font-mono">pending_outcome</span> (never treated as negative training labels).</span>
+                  <span>
+                    Unanswered RFQs, unclicked searches (<span className="font-mono">pending_outcome</span>), cancelled, disputed, and unverified records are excluded from supervised binary training.
+                  </span>
                 </div>
               </div>
             </section>

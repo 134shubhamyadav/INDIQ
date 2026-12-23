@@ -157,7 +157,7 @@ import {
 } from './src/lib/messyInventoryParser.ts';
 import { createNetworkOpsRouter } from './server/networkOpsRoutes.ts';
 import { createMlRouter } from './server/mlRoutes.ts';
-import { mlEventStore, pseudonymizeActorId } from './server/mlEventStore.ts';
+import { assertProductionSecurityConfig, mlEventStore, pseudonymizeActorId } from './server/mlEventStore.ts';
 import { rankWithOptionalMlGateway } from './server/mlGateway.ts';
 import { extractModuleCandidateFeatures } from './src/lib/mlFeatures.ts';
 import type {
@@ -1492,15 +1492,17 @@ app.get('/api/maharashtra-db/districts/:districtId/export', (req, res) => {
 });
 
 const BOOTSTRAPPED_ADMIN_EMAIL = '134shubhamyadav@gmail.com';
-let firebasePublicApiKey = '';
-try {
-  const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
-  if (fs.existsSync(cfgPath)) {
-    const parsedCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as { apiKey?: string };
-    firebasePublicApiKey = parsedCfg.apiKey ?? '';
+let firebasePublicApiKey = (process.env.FIREBASE_API_KEY || '').trim();
+if (!firebasePublicApiKey) {
+  try {
+    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsedCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as { apiKey?: string };
+      firebasePublicApiKey = (parsedCfg.apiKey ?? '').trim();
+    }
+  } catch {
+    firebasePublicApiKey = '';
   }
-} catch {
-  firebasePublicApiKey = '';
 }
 
 async function verifyFirebaseIdToken(
@@ -1627,6 +1629,8 @@ async function requireVerifiedUserOrDemo(
       return;
     }
     res.locals.authUser = verified;
+    res.locals.isAdmin =
+      verified.emailVerified && verified.email === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
     res.locals.isDemoSession = false;
     res.locals.demoSession = null;
     next();
@@ -2540,6 +2544,7 @@ app.post('/api/express-holds', requireVerifiedUserOrDemo, (req, res) => {
   }
 
   const isDemo = Boolean(res.locals.isDemoSession);
+  const authUser = res.locals.authUser as { uid: string };
   const d = parsed.data;
   const otpNum = String(crypto.randomInt(1000, 10000));
   const districtPrefix = d.supplierDistrict.slice(0, 3).toUpperCase().replace(/[^A-Z]/g, 'X');
@@ -2567,6 +2572,7 @@ app.post('/api/express-holds', requireVerifiedUserOrDemo, (req, res) => {
     supplierArea: d.supplierArea,
     supplierDistrict: d.supplierDistrict,
     distanceKm: d.distanceKm ?? null,
+    requesterUid: authUser.uid,
     requesterOrg: d.requesterOrg,
     requesterContact: d.requesterContact,
     machineLineNote: d.machineLineNote,
@@ -3482,29 +3488,39 @@ app.post('/api/procurement/quotations/:quoteId/accept', requireDemoPermission('a
   demoSandboxState.procurement.orders = [order, ...demoSandboxState.procurement.orders].slice(0, 50);
 
   const isDemoReq = Boolean(res.locals.isDemoSession);
-  mlEventStore.recordEvent({
-    eventCategory: 'transaction',
-    eventType: 'partdna_quote_outcome',
-    module: 'partdna',
-    actorPseudoId: pseudonymizeActorId(authUser.uid),
-    groupId: rfq.id,
-    rfqId: rfq.id,
-    orderId: order.id,
-    supplierId: quote.supplierId,
-    district: rfq.targetDistrict,
-    features: extractModuleCandidateFeatures('partdna', {
-      candidateId: quote.supplierId,
-      eligible: true,
-      deterministicScore: 88,
-      verifiedIdentity: true,
-      stockFreshnessDays: 0,
-    }),
-    outcomeStatus: 'positive',
-    numericOutcome: quote.leadTimeHours,
-    outcomeReason: 'quotation_accepted',
-    backendUsed: 'deterministic_ts',
-    isDemo: isDemoReq,
-  });
+  mlEventStore.recordEvent(
+    {
+      recordKind: 'verified_outcome',
+      eventCategory: 'transaction',
+      eventType: 'partdna_quote_outcome',
+      module: 'partdna',
+      actorPseudoId: pseudonymizeActorId(authUser.uid),
+      groupId: rfq.id,
+      transactionKey: `partdna:quotation:${quote.id}:${quote.supplierId}`,
+      sourceEntityType: 'quotation',
+      sourceEntityId: quote.id,
+      rfqId: rfq.id,
+      orderId: order.id,
+      supplierId: quote.supplierId,
+      district: rfq.targetDistrict,
+      features: extractModuleCandidateFeatures('partdna', {
+        candidateId: quote.supplierId,
+        eligible: true,
+        deterministicScore: 88,
+        verifiedIdentity: true,
+        stockFreshnessDays: 0,
+      }),
+      outcomeStatus: 'positive',
+      verificationStatus: 'verified',
+      businessStatus: 'accepted',
+      trainingEligible: !isDemoReq,
+      numericOutcome: quote.leadTimeHours,
+      outcomeReason: 'quotation_accepted',
+      backendUsed: 'deterministic_ts',
+      isDemo: isDemoReq,
+    },
+    { enforceOutcomeUniqueness: true }
+  );
 
   res.status(201).json({
     order,
@@ -3536,26 +3552,37 @@ app.post('/api/procurement/quotations/:quoteId/reject', requireDemoPermission('a
     auditTrail: [...(quote.auditTrail ?? []), { at: nowIso, actor: demo?.displayName || 'Buyer', event: 'Quotation declined.' }],
   };
   demoSandboxState.procurement.quotations[qIdx] = updated;
-  mlEventStore.recordEvent({
-    eventCategory: 'transaction',
-    eventType: 'partdna_quote_outcome',
-    module: 'partdna',
-    actorPseudoId: pseudonymizeActorId(authUser.uid),
-    groupId: quote.rfqId,
-    rfqId: quote.rfqId,
-    supplierId: quote.supplierId,
-    features: extractModuleCandidateFeatures('partdna', {
-      candidateId: quote.supplierId,
-      eligible: true,
-      deterministicScore: 64,
-      verifiedIdentity: true,
-    }),
-    outcomeStatus: 'negative',
-    numericOutcome: quote.leadTimeHours,
-    outcomeReason: 'quotation_declined',
-    backendUsed: 'deterministic_ts',
-    isDemo: Boolean(res.locals.isDemoSession),
-  });
+  const isDemoReject = Boolean(res.locals.isDemoSession);
+  mlEventStore.recordEvent(
+    {
+      recordKind: 'verified_outcome',
+      eventCategory: 'transaction',
+      eventType: 'partdna_quote_outcome',
+      module: 'partdna',
+      actorPseudoId: pseudonymizeActorId(authUser.uid),
+      groupId: quote.rfqId,
+      transactionKey: `partdna:quotation:${quote.id}:${quote.supplierId}`,
+      sourceEntityType: 'quotation',
+      sourceEntityId: quote.id,
+      rfqId: quote.rfqId,
+      supplierId: quote.supplierId,
+      features: extractModuleCandidateFeatures('partdna', {
+        candidateId: quote.supplierId,
+        eligible: true,
+        deterministicScore: 64,
+        verifiedIdentity: true,
+      }),
+      outcomeStatus: 'negative',
+      verificationStatus: 'verified',
+      businessStatus: 'rejected',
+      trainingEligible: !isDemoReject,
+      numericOutcome: quote.leadTimeHours,
+      outcomeReason: 'quotation_declined',
+      backendUsed: 'deterministic_ts',
+      isDemo: isDemoReject,
+    },
+    { enforceOutcomeUniqueness: true }
+  );
   res.json({ quotation: updated, demoSandbox: true });
 });
 
@@ -3602,27 +3629,39 @@ app.patch('/api/procurement/orders/:orderId/status', requireDemoPermission('mana
   }
   if (parsed.data.status === 'delivered') {
     const authUser = res.locals.authUser as { uid: string };
-    mlEventStore.recordEvent({
-      eventCategory: 'transaction',
-      eventType: 'trustmesh_order_outcome',
-      module: 'trustmesh',
-      actorPseudoId: pseudonymizeActorId(authUser.uid),
-      groupId: existing.rfqId || existing.id,
-      rfqId: existing.rfqId,
-      orderId: existing.id,
-      supplierId: existing.supplierUid || existing.supplierName,
-      district: existing.deliveryDistrict,
-      features: extractModuleCandidateFeatures('trustmesh', {
-        candidateId: existing.supplierUid || existing.supplierName,
-        eligible: true,
-        deterministicScore: 92,
-        verifiedIdentity: true,
-      }),
-      outcomeStatus: 'positive',
-      outcomeReason: 'order_delivered',
-      backendUsed: 'deterministic_ts',
-      isDemo: Boolean(res.locals.isDemoSession),
-    });
+    const isDemoOrd = Boolean(res.locals.isDemoSession);
+    const supId = existing.supplierUid || existing.supplierName;
+    mlEventStore.recordEvent(
+      {
+        recordKind: 'verified_outcome',
+        eventCategory: 'transaction',
+        eventType: 'trustmesh_order_outcome',
+        module: 'trustmesh',
+        actorPseudoId: pseudonymizeActorId(authUser.uid),
+        groupId: existing.rfqId || existing.id,
+        transactionKey: `trustmesh:order:${existing.id}:${supId}`,
+        sourceEntityType: 'order',
+        sourceEntityId: existing.id,
+        rfqId: existing.rfqId,
+        orderId: existing.id,
+        supplierId: supId,
+        district: existing.deliveryDistrict,
+        features: extractModuleCandidateFeatures('trustmesh', {
+          candidateId: supId,
+          eligible: true,
+          deterministicScore: 92,
+          verifiedIdentity: true,
+        }),
+        outcomeStatus: 'positive',
+        verificationStatus: 'verified',
+        businessStatus: 'delivered',
+        trainingEligible: !isDemoOrd,
+        outcomeReason: 'order_delivered',
+        backendUsed: 'deterministic_ts',
+        isDemo: isDemoOrd,
+      },
+      { enforceOutcomeUniqueness: true }
+    );
   }
   res.json({ order: demoSandboxState.procurement.orders[idx], demoSandbox: true });
 });
@@ -3669,12 +3708,24 @@ const networkOpsBridge = createNetworkOpsRouter({
 });
 app.use('/api/network-ops', networkOpsBridge.router);
 
+const knownDirectoryCompanyIds = new Set<string>(mhCompaniesState.map((c) => c.company_id));
+
 app.use(
   '/api/ml',
   createMlRouter({
     requireAdminOrDemoAdmin,
     requireStrictAdmin: requireAdminAuth,
     requireVerifiedUserOrDemo,
+    outcomeContext: {
+      getLiveNetworkOps: () => networkOpsBridge.getLiveStateSnapshot(),
+      getDemoNetworkOps: () => networkOpsBridge.getDemoStateSnapshot(),
+      getLiveExpressHolds: () => persistentState.expressHolds,
+      getDemoExpressHolds: () => demoSandboxState.expressHolds,
+      getLiveOrganizations: () => persistentState.organizations,
+      getDemoOrganizations: () => demoSandboxState.organizations,
+      getDemoProcurement: () => demoSandboxState.procurement,
+      knownDirectoryCompanyIds,
+    },
   })
 );
 
@@ -3697,6 +3748,9 @@ app.post('/api/demo/reset', requireDemoPermission('reset_sandbox'), (_req, res) 
 
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
+  if (isProd) {
+    assertProductionSecurityConfig(process.env, { configDir: __dirname });
+  }
   const port = Number(process.env.PORT) || 3000;
   const server = http.createServer(app);
 

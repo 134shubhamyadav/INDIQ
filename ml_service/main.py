@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import hmac
-import json
 import os
-from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from fastapi import FastAPI, Header, HTTPException
 
-from .config import EVENTS_NDJSON_PATH, FEATURE_SCHEMA_VERSION, SUPPORTED_MODULES
+from .config import FEATURE_SCHEMA_VERSION, SUPPORTED_MODULES
 from .inference import MlInferenceEngine
 from .model_loader import ModelRegistryLoader
 from .monitoring.monitor import MlRuntimeMonitor
@@ -28,6 +26,12 @@ engine = MlInferenceEngine(loader=loader, monitor=monitor)
 
 def _check_internal_auth(x_ml_secret: Optional[str]) -> None:
     expected = (os.getenv("INDIQ_ML_INTERNAL_SECRET") or "").strip()
+    is_prod = os.getenv("NODE_ENV") == "production" or os.getenv("INDIQ_ENV") == "production"
+    if is_prod and (not expected or len(expected) < 16):
+        raise HTTPException(
+            status_code=503,
+            detail="ML service internal authentication is not configured safely for production.",
+        )
     if expected:
         if not x_ml_secret or not hmac.compare_digest(x_ml_secret, expected):
             raise HTTPException(status_code=401, detail="Unauthorized ML internal secret.")
@@ -92,37 +96,12 @@ def predict(req: PredictRequest, x_ml_secret: Optional[str] = Header(default=Non
 
 
 @app.post("/feedback")
-def feedback(req: FeedbackRequest, x_ml_secret: Optional[str] = Header(default=None)) -> Dict[str, Any]:
+def feedback(_req: FeedbackRequest, x_ml_secret: Optional[str] = Header(default=None)) -> Dict[str, Any]:
     _check_internal_auth(x_ml_secret)
-    monitor.record_feedback()
-    if req.is_demo:
-        return {
-            "recorded": True,
-            "stored_for_training": False,
-            "reason": "Demo sandbox feedback is strictly isolated from production ML training logs.",
-        }
-
-    EVENTS_NDJSON_PATH.parent.mkdir(parents=True, exist_ok=True)
-    record = {
-        "eventId": req.event_id or f"mlfb-{int(datetime.now(timezone.utc).timestamp() * 1000)}",
-        "schemaVersion": FEATURE_SCHEMA_VERSION,
-        "eventCategory": "module_outcome",
-        "eventType": "explicit_outcome_feedback",
-        "module": req.module,
-        "actorPseudoId": "ml_feedback_api",
-        "groupId": req.group_id,
-        "supplierId": req.supplier_id,
-        "outcomeStatus": req.outcome_status,
-        "numericOutcome": req.numeric_outcome,
-        "outcomeReason": req.outcome_reason,
-        "backendUsed": "fastapi_ml" if req.module in loader.loaded_models else "deterministic_ts",
-        "isDemo": False,
-        "createdAt": datetime.now(timezone.utc).isoformat(),
-    }
-    with EVENTS_NDJSON_PATH.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(record) + "\n")
-
-    return {"recorded": True, "stored_for_training": True, "eventId": record["eventId"]}
+    raise HTTPException(
+        status_code=403,
+        detail="Direct unverified /feedback writes are disabled. Submit transaction-verified outcomes via Express POST /api/ml/feedback.",
+    )
 
 
 @app.get("/metrics")

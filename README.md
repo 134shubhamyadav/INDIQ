@@ -16,7 +16,7 @@ INDIQ is an integrated industrial intelligence and procurement network built for
 6. **LOADMESH** — Vehicle bed envelope, tonnage, and return-load corridor matching with transparent straight-line distance disclaimers (no fake GPS).
 7. **TRUSTMESH** — Evidence ledger explicitly separating Verified Facts, Supplier-Declared capabilities, Platform-Derived metrics, Estimates, and Unavailable data without penalizing new unrated suppliers.
 
-Plus a full 7-module supervised ML lifecycle (`ml_service/`, `server/mlEventStore.ts`, `server/mlGateway.ts`) governed from the Admin ML Intelligence console. Until real labeled production outcomes satisfy per-module thresholds, INDIQ honestly reports `awaiting_real_training_data` (`model_weights_loaded: false`) and executes cleanly on its deterministic TypeScript engineering fallback.
+Plus a full 7-module supervised ML lifecycle (`ml_service/`, `server/mlEventStore.ts`, `server/mlOutcomeVerifier.ts`, `server/mlGateway.ts`) governed from the Admin ML Intelligence console. Only server-verified, tamper-checked business outcomes become supervised training labels; until real labeled production outcomes satisfy per-module thresholds, INDIQ honestly reports `awaiting_real_training_data` (`model_weights_loaded: false`) and executes cleanly on its deterministic TypeScript engineering fallback.
 
 ---
 
@@ -43,11 +43,11 @@ For complete provenance definitions, see [`docs/DATA_PROVENANCE.md`](docs/DATA_P
 ```bash
 npm install
 cp .env.example .env
-# Optional: set GEMINI_API_KEY, APP_URL, and DEMO_SESSION_PASSCODE
+# Optional: set APP_URL, FIREBASE_API_KEY, GEMINI_API_KEY (optional), ML_SERVICE_URL
 npm run dev
 ```
 
-The server starts on `http://localhost:3000` (Express API + Vite middleware in dev).
+The server starts on `http://localhost:3000` (Express API + Vite middleware in dev). All 7 ML modules (`scikit-learn`, `pandas`, `numpy`, `FastAPI` + deterministic TypeScript fallback) train and serve **100% locally without paid AI API keys**. Optional keys (`GEMINI_API_KEY` for stock-register photo OCR, `FIREBASE_API_KEY` override) are documented in [`.env.example`](.env.example) and [`docs/ML_PLATFORM.md`](docs/ML_PLATFORM.md).
 
 ---
 

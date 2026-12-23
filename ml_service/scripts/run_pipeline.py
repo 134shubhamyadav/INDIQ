@@ -51,6 +51,10 @@ def main() -> int:
                     "positive_count": ds.positive_count,
                     "negative_count": ds.negative_count,
                     "pending_outcomes_excluded": ds.pending_outcomes_excluded,
+                    "cancelled_excluded": ds.cancelled_excluded,
+                    "disputed_excluded": ds.disputed_excluded,
+                    "manual_verification_excluded": ds.manual_verification_excluded,
+                    "tampered_excluded": ds.tampered_excluded,
                     "unique_groups": ds.unique_groups,
                 }
             )

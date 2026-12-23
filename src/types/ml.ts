@@ -27,11 +27,36 @@ export type MlOutcomeLabel =
   | 'positive'
   | 'negative'
   | 'cancelled'
-  | 'disputed';
+  | 'disputed'
+  | 'unknown';
+
+export type MlVerificationStatus =
+  | 'verified'
+  | 'manual_verification_required'
+  | 'disputed'
+  | 'rejected'
+  | 'not_applicable';
+
+export type MlRecordKind =
+  | 'telemetry'
+  | 'verified_outcome'
+  | 'outcome_dispute'
+  | 'outcome_correction';
+
+export type MlTransactionEntityType =
+  | 'order'
+  | 'quotation'
+  | 'rfq'
+  | 'service_rfq'
+  | 'service_quote'
+  | 'repair_request'
+  | 'express_hold'
+  | 'surplus_request';
 
 export interface StructuredMlEvent {
   eventId: string;
   schemaVersion: string;
+  recordKind?: MlRecordKind;
   eventCategory: MlEventCategory;
   eventType: string;
   module: IndiqModuleId;
@@ -39,6 +64,11 @@ export interface StructuredMlEvent {
   actorPseudoId: string;
   /** Group identifier used for leakage-free group splitting (rfqId / searchId / orderId) */
   groupId: string;
+  /** Canonical deduplication key: module:entityType:entityId:supplierId */
+  transactionKey?: string;
+  sourceEntityType?: MlTransactionEntityType;
+  sourceEntityId?: string;
+  organizationId?: string;
   searchId?: string;
   rfqId?: string;
   orderId?: string;
@@ -55,8 +85,13 @@ export interface StructuredMlEvent {
   }>;
   /** Engineered deterministic numeric features attached for supervised training */
   features?: Record<string, number>;
-  /** Explicit outcome label — never infer negative label from an unclicked search impression */
+  /** Explicit outcome label — never infer negative label from an unclicked search impression or unanswered RFQ */
   outcomeStatus: MlOutcomeLabel;
+  verificationStatus?: MlVerificationStatus;
+  businessStatus?: string | null;
+  trainingEligible?: boolean;
+  supersedesEventId?: string | null;
+  resolvedByPseudoId?: string | null;
   /** Optional continuous target (e.g., actual lead time hours, delivery delay hours, quoted INR) */
   numericOutcome?: number | null;
   outcomeReason?: string | null;
@@ -65,6 +100,8 @@ export interface StructuredMlEvent {
   latencyMs?: number | null;
   district?: string | null;
   isDemo: boolean;
+  prevEventHash?: string | null;
+  integrityHash?: string | null;
   createdAt: string;
 }
 
@@ -121,6 +158,10 @@ export interface MlDatasetReadinessReport {
   labeledSamples: number;
   positiveSamples: number;
   negativeSamples: number;
+  cancelledSamples?: number;
+  disputedSamples?: number;
+  manualVerificationSamples?: number;
+  unknownOutcomeSamples?: number;
   pendingOutcomeSamples: number;
   uniqueGroups: number;
   minRequiredSamples: number;
@@ -169,9 +210,14 @@ export interface MlPlatformOverviewResponse {
     demoEventsIsolated: number;
     labeledOutcomesTotal: number;
     pendingOutcomesTotal: number;
+    cancelledOutcomesTotal?: number;
+    disputedOutcomesTotal?: number;
+    manualVerificationTotal?: number;
     eventsByCategory: Record<MlEventCategory, number>;
     retentionDays: number;
     piiMinimized: boolean;
+    storageBackend?: string;
+    integrityChainValid?: boolean;
   };
   monitoring: MlMonitoringSnapshot;
   recentEvents: StructuredMlEvent[];

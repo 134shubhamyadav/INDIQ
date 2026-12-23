@@ -20,13 +20,22 @@ from ..evaluation.evaluator import evaluate_against_baseline
 from ..feature_engineering import MODULE_FEATURE_KEYS
 
 try:
+    import numpy as np  # type: ignore
     from sklearn.linear_model import LogisticRegression, Ridge  # type: ignore
+    from sklearn.preprocessing import StandardScaler  # type: ignore
     SKLEARN_AVAILABLE = True
 except ImportError:
     SKLEARN_AVAILABLE = False
 
 
 def _standardize_fit(X: List[List[float]]) -> Tuple[List[float], List[float], List[List[float]]]:
+    if SKLEARN_AVAILABLE:
+        arr = np.asarray(X, dtype=float)
+        scaler = StandardScaler()
+        scaled = scaler.fit_transform(arr)
+        means = [float(v) for v in scaler.mean_.tolist()]
+        stds = [float(v) if abs(float(v)) > 1e-6 else 1.0 for v in scaler.scale_.tolist()]
+        return means, stds, scaled.tolist()
     n = len(X)
     d = len(X[0])
     means = [sum(row[j] for row in X) / n for j in range(d)]

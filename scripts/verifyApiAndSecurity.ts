@@ -500,22 +500,140 @@ async function main() {
     });
     assert(valRes.status === 200, `Expected 200 on /api/ml/dataset/validate, got ${valRes.status}`);
 
-    // Feedback from demo session is quarantined out of production training
-    const fbRes = await fetch(`${BASE}/api/ml/feedback`, {
+    // Unverified/fabricated payloads & client-supplied feature vectors MUST be rejected (400/404)
+    const bogusLegacyRes = await fetch(`${BASE}/api/ml/feedback`, {
       method: 'POST',
       headers: DEMO_BUYER_HEADERS,
       body: JSON.stringify({
         module: 'partdna',
-        groupId: 'rfq-demo-feedback-test',
-        supplierId: 'sup-demo-01',
+        groupId: 'rfq-fabricated-01',
+        supplierId: 'sup-fabricated-01',
         outcomeStatus: 'positive',
+        features: { deterministic_score_norm: 0.99 },
       }),
     });
-    assert(fbRes.status === 201, `Expected 201 on /api/ml/feedback, got ${fbRes.status}`);
-    const fbData = (await fbRes.json()) as { storedForProductionTraining: boolean };
+    assert(
+      bogusLegacyRes.status === 400,
+      `Expected 400 rejecting fabricated legacy/feature ML feedback, got ${bogusLegacyRes.status}`
+    );
+
+    const bogusEntityRes = await fetch(`${BASE}/api/ml/feedback`, {
+      method: 'POST',
+      headers: DEMO_BUYER_HEADERS,
+      body: JSON.stringify({
+        entityType: 'order',
+        entityId: 'ord-does-not-exist-999',
+        reportedOutcome: 'positive',
+      }),
+    });
+    assert(
+      bogusEntityRes.status === 404,
+      `Expected 404 rejecting nonexistent entity ID, got ${bogusEntityRes.status}`
+    );
+
+    // Real demo workflow: create Service RFQ -> supplier quote -> accept -> record verified service_rfq positive outcome -> dispute
+    await fetch(`${BASE}/api/demo/reset`, { method: 'POST', headers: DEMO_BUYER_HEADERS });
+    const srfqRes = await fetch(`${BASE}/api/network-ops/rfqs`, {
+      method: 'POST',
+      headers: DEMO_BUYER_HEADERS,
+      body: JSON.stringify({
+        module: 'manufacturing',
+        buyerOrg: 'Sahyadri Foundry Demo',
+        title: 'CNC Flanges Batch Verification Test',
+        targetDistrict: 'Pune',
+        targetIndustrialArea: 'Bhosari MIDC',
+        quantity: 20,
+        unit: 'nos',
+        urgency: 'standard',
+      }),
+    });
+    assert(srfqRes.status === 201, `Expected 201 creating demo service RFQ, got ${srfqRes.status}`);
+    const srfqData = (await srfqRes.json()) as { rfq: { id: string } };
+
+    // Unanswered submitted RFQ cannot be claimed as negative outcome
+    const unansweredNeg = await fetch(`${BASE}/api/ml/feedback`, {
+      method: 'POST',
+      headers: DEMO_BUYER_HEADERS,
+      body: JSON.stringify({
+        entityType: 'service_rfq',
+        entityId: srfqData.rfq.id,
+        reportedOutcome: 'negative',
+        outcomeReason: 'No quotes received yet',
+      }),
+    });
+    assert(
+      unansweredNeg.status === 409,
+      `Expected 409 blocking negative claim on unanswered RFQ, got ${unansweredNeg.status}`
+    );
+
+    const sqRes = await fetch(`${BASE}/api/network-ops/rfqs/${srfqData.rfq.id}/quotes`, {
+      method: 'POST',
+      headers: DEMO_SUPPLIER_HEADERS,
+      body: JSON.stringify({
+        providerId: 'cap-demo-pune-01',
+        providerName: 'Precision Tech Pune [DEMO]',
+        quotedPriceInr: 28500,
+        leadTimeDescription: '4 days',
+      }),
+    });
+    assert(sqRes.status === 201, `Expected 201 creating demo service quote, got ${sqRes.status}`);
+    const sqData = (await sqRes.json()) as { quote: { id: string } };
+
+    const acceptSq = await fetch(`${BASE}/api/network-ops/quotes/${sqData.quote.id}/accept`, {
+      method: 'PATCH',
+      headers: DEMO_BUYER_HEADERS,
+    });
+    assert(acceptSq.status === 200, `Expected 200 accepting demo service quote, got ${acceptSq.status}`);
+
+    // Now accepted service_rfq can have verified outcome feedback recorded (still quarantined from prod training)
+    const fbRes = await fetch(`${BASE}/api/ml/feedback`, {
+      method: 'POST',
+      headers: DEMO_BUYER_HEADERS,
+      body: JSON.stringify({
+        entityType: 'service_rfq',
+        entityId: srfqData.rfq.id,
+        reportedOutcome: 'positive',
+      }),
+    });
+    assert(fbRes.status === 201, `Expected 201 on verified demo /api/ml/feedback, got ${fbRes.status}`);
+    const fbData = (await fbRes.json()) as { storedForProductionTraining: boolean; eventId: string };
     assert(fbData.storedForProductionTraining === false, 'Demo feedback must never enter production training');
 
-    return `unauth=401, buyer=403, adminOverview=200 (7 modules, status=${ov.overallStatus}), demoTrain=${demoTrain.status}, demoFeedbackIsolated=true`;
+    // Contradictory overwrite attempt MUST fail with 409
+    const dupRes = await fetch(`${BASE}/api/ml/feedback`, {
+      method: 'POST',
+      headers: DEMO_BUYER_HEADERS,
+      body: JSON.stringify({
+        entityType: 'service_rfq',
+        entityId: srfqData.rfq.id,
+        reportedOutcome: 'negative',
+        outcomeReason: 'Contradictory claim should be blocked',
+      }),
+    });
+    assert(dupRes.status === 409, `Expected 409 rejecting contradictory outcome overwrite, got ${dupRes.status}`);
+
+    // Dispute endpoint quarantines event cleanly
+    const dispRes = await fetch(`${BASE}/api/ml/outcomes/${fbData.eventId}/dispute`, {
+      method: 'POST',
+      headers: DEMO_BUYER_HEADERS,
+      body: JSON.stringify({ reason: 'Tolerance discrepancy noted during inspection' }),
+    });
+    assert(dispRes.status === 201, `Expected 201 disputing verified outcome, got ${dispRes.status}`);
+
+    // Demo admin MUST NOT be allowed to resolve/correct outcomes in production
+    const demoCorrect = await fetch(`${BASE}/api/ml/outcomes/${fbData.eventId}/correct`, {
+      method: 'POST',
+      headers: DEMO_ADMIN_HEADERS,
+      body: JSON.stringify({ outcomeStatus: 'positive', reason: 'Demo admin should be blocked' }),
+    });
+    assert(
+      demoCorrect.status === 401 || demoCorrect.status === 403,
+      `Expected 401/403 when demo admin calls /outcomes/:id/correct, got ${demoCorrect.status}`
+    );
+
+    await fetch(`${BASE}/api/demo/reset`, { method: 'POST', headers: DEMO_BUYER_HEADERS });
+
+    return `unauth=401, buyer=403, bogusFeedback=400, unknownEntity=404, unansweredNeg=409, conflict=409, dispute=201, demoCorrect=${demoCorrect.status}, demoFeedbackIsolated=true`;
   });
 
   console.log('──────────────────────────────────────────────────────────────────');

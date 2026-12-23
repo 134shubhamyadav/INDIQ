@@ -3,12 +3,27 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+try:
+    from sklearn.metrics import (  # type: ignore
+        brier_score_loss,
+        f1_score,
+        precision_score,
+        recall_score,
+        roc_auc_score,
+    )
+
+    SKLEARN_METRICS_AVAILABLE = True
+except ImportError:
+    SKLEARN_METRICS_AVAILABLE = False
+
 
 def compute_roc_auc(y_true: List[int], y_scores: List[float]) -> Optional[float]:
     positives = [s for y, s in zip(y_true, y_scores) if y == 1]
     negatives = [s for y, s in zip(y_true, y_scores) if y == 0]
     if not positives or not negatives:
         return None
+    if SKLEARN_METRICS_AVAILABLE:
+        return round(float(roc_auc_score(y_true, y_scores)), 4)
     wins = 0.0
     total_pairs = len(positives) * len(negatives)
     for p in positives:
@@ -28,15 +43,21 @@ def compute_classification_metrics(
     if not y_true:
         return {"precision": None, "recall": None, "f1_score": None, "brier_score": None, "calibration_error": None}
 
-    tp = sum(1 for y, s in zip(y_true, y_scores) if y == 1 and s >= threshold)
-    fp = sum(1 for y, s in zip(y_true, y_scores) if y == 0 and s >= threshold)
-    fn = sum(1 for y, s in zip(y_true, y_scores) if y == 1 and s < threshold)
+    if SKLEARN_METRICS_AVAILABLE:
+        y_pred = [1 if s >= threshold else 0 for s in y_scores]
+        precision = round(float(precision_score(y_true, y_pred, zero_division=0)), 4)
+        recall = round(float(recall_score(y_true, y_pred, zero_division=0)), 4)
+        f1 = round(float(f1_score(y_true, y_pred, zero_division=0)), 4)
+        brier = round(float(brier_score_loss(y_true, y_scores)), 4)
+    else:
+        tp = sum(1 for y, s in zip(y_true, y_scores) if y == 1 and s >= threshold)
+        fp = sum(1 for y, s in zip(y_true, y_scores) if y == 0 and s >= threshold)
+        fn = sum(1 for y, s in zip(y_true, y_scores) if y == 1 and s < threshold)
 
-    precision = round(tp / (tp + fp), 4) if (tp + fp) > 0 else 0.0
-    recall = round(tp / (tp + fn), 4) if (tp + fn) > 0 else 0.0
-    f1 = round((2 * precision * recall) / (precision + recall), 4) if (precision + recall) > 0 else 0.0
-
-    brier = round(sum((s - y) ** 2 for y, s in zip(y_true, y_scores)) / len(y_true), 4)
+        precision = round(tp / (tp + fp), 4) if (tp + fp) > 0 else 0.0
+        recall = round(tp / (tp + fn), 4) if (tp + fn) > 0 else 0.0
+        f1 = round((2 * precision * recall) / (precision + recall), 4) if (precision + recall) > 0 else 0.0
+        brier = round(sum((s - y) ** 2 for y, s in zip(y_true, y_scores)) / len(y_true), 4)
 
     # 5-bin Expected Calibration Error (ECE)
     ece = 0.0

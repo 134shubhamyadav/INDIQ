@@ -252,6 +252,187 @@ class TestIndiqMlPipeline(unittest.TestCase):
                 self.assertEqual(rb["activeVersion"], v1)
                 self.assertEqual(loader.loaded_models[mod].model_version, v1)
 
+    def test_hardening_integrity_quarantine_and_non_overwrite(self) -> None:
+        from ml_service.datasets.pipeline import compute_event_integrity_hash
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            events_path = root / "events.ndjson"
+            _make_sample_events(events_path, "partdna", group_count=16)
+
+            lines = events_path.read_text(encoding="utf-8").splitlines()
+            extra_rows = []
+            keys = MODULE_FEATURE_KEYS["partdna"]
+            valid_feats = {k: 0.7 for k in keys}
+
+            # 1) Tampered integrityHash row must be excluded
+            tampered_ev = {
+                "eventId": "ev-tampered-01",
+                "schemaVersion": FEATURE_SCHEMA_VERSION,
+                "recordKind": "verified_outcome",
+                "eventCategory": "transaction",
+                "eventType": "verified_order_outcome",
+                "module": "partdna",
+                "actorPseudoId": "actor_bad",
+                "groupId": "rfq-tamper-01",
+                "transactionKey": "partdna:order:ord-tamper-01:sup-1",
+                "sourceEntityType": "order",
+                "sourceEntityId": "ord-tamper-01",
+                "supplierId": "sup-1",
+                "features": valid_feats,
+                "outcomeStatus": "positive",
+                "verificationStatus": "verified",
+                "trainingEligible": True,
+                "isDemo": False,
+                "createdAt": "2026-10-30T10:00:00Z",
+                "integrityHash": "0" * 64,
+            }
+            extra_rows.append(json.dumps(tampered_ev))
+
+            # 2) Valid signed row, then contradictory overwrite attempt (must NOT overwrite!)
+            base_pos = {
+                "eventId": "ev-signed-01",
+                "schemaVersion": FEATURE_SCHEMA_VERSION,
+                "recordKind": "verified_outcome",
+                "eventCategory": "transaction",
+                "eventType": "verified_order_outcome",
+                "module": "partdna",
+                "actorPseudoId": "actor_real",
+                "groupId": "rfq-signed-01",
+                "transactionKey": "partdna:order:ord-signed-01:sup-1",
+                "sourceEntityType": "order",
+                "sourceEntityId": "ord-signed-01",
+                "supplierId": "sup-1",
+                "features": valid_feats,
+                "outcomeStatus": "positive",
+                "verificationStatus": "verified",
+                "trainingEligible": True,
+                "isDemo": False,
+                "createdAt": "2026-10-30T10:01:00Z",
+            }
+            base_pos["integrityHash"] = compute_event_integrity_hash(base_pos)
+            extra_rows.append(json.dumps(base_pos))
+
+            contradict = dict(base_pos)
+            contradict["eventId"] = "ev-signed-contradict-02"
+            contradict["outcomeStatus"] = "negative"
+            contradict["createdAt"] = "2026-10-30T10:02:00Z"
+            contradict["integrityHash"] = compute_event_integrity_hash(contradict)
+            extra_rows.append(json.dumps(contradict))
+
+            # 3) Cancelled, disputed, and manual_verification_required rows must NEVER become negative labels
+            for idx, (status, verif, kind) in enumerate([
+                ("cancelled", "verified", "verified_outcome"),
+                ("disputed", "disputed", "outcome_dispute"),
+                ("negative", "manual_verification_required", "verified_outcome"),
+            ]):
+                row = {
+                    "eventId": f"ev-excl-{idx}",
+                    "schemaVersion": FEATURE_SCHEMA_VERSION,
+                    "recordKind": kind,
+                    "eventCategory": "transaction",
+                    "eventType": "verified_order_outcome",
+                    "module": "partdna",
+                    "actorPseudoId": "actor_real",
+                    "groupId": f"rfq-excl-{idx}",
+                    "transactionKey": f"partdna:order:ord-excl-{idx}:sup-1",
+                    "supplierId": "sup-1",
+                    "features": valid_feats,
+                    "outcomeStatus": status,
+                    "verificationStatus": verif,
+                    "trainingEligible": False,
+                    "isDemo": False,
+                    "createdAt": f"2026-10-30T10:1{idx}:00Z",
+                }
+                row["integrityHash"] = compute_event_integrity_hash(row)
+                extra_rows.append(json.dumps(row))
+
+            # 4) Incomplete feature dict must be skipped cleanly
+            incomplete_feats = {
+                "eventId": "ev-incomplete-feats",
+                "schemaVersion": FEATURE_SCHEMA_VERSION,
+                "recordKind": "verified_outcome",
+                "eventCategory": "transaction",
+                "eventType": "verified_order_outcome",
+                "module": "partdna",
+                "actorPseudoId": "actor_real",
+                "groupId": "rfq-badfeats-01",
+                "transactionKey": "partdna:order:ord-badfeats-01:sup-1",
+                "supplierId": "sup-1",
+                "features": {"deterministic_score_norm": 0.9},
+                "outcomeStatus": "positive",
+                "verificationStatus": "verified",
+                "trainingEligible": True,
+                "isDemo": False,
+                "createdAt": "2026-10-30T10:20:00Z",
+            }
+            extra_rows.append(json.dumps(incomplete_feats))
+
+            events_path.write_text("\n".join(lines + extra_rows) + "\n", encoding="utf-8")
+            ds1 = build_clean_dataset("partdna", events_path=events_path, export_dir=root / "exports")
+            ds2 = build_clean_dataset("partdna", events_path=events_path, export_dir=root / "exports")
+
+            self.assertEqual(ds1.dataset_version, ds2.dataset_version)
+            self.assertEqual(ds1.dataset_checksum, ds2.dataset_checksum)
+            self.assertEqual(ds1.tampered_excluded, 1)
+            self.assertEqual(ds1.cancelled_excluded, 1)
+            self.assertEqual(ds1.disputed_excluded, 1)
+            self.assertEqual(ds1.manual_verification_excluded, 1)
+
+            all_recs = ds1.train_records + ds1.eval_records
+            ids = {r["eventId"]: r for r in all_recs}
+            self.assertNotIn("ev-tampered-01", ids)
+            self.assertNotIn("ev-incomplete-feats", ids)
+            self.assertNotIn("ev-signed-contradict-02", ids)
+            self.assertIn("ev-signed-01", ids)
+            self.assertEqual(ids["ev-signed-01"]["label"], 1)
+
+            train_groups = {r["groupId"] for r in ds1.train_records}
+            eval_groups = {r["groupId"] for r in ds1.eval_records}
+            self.assertEqual(len(train_groups & eval_groups), 0)
+
+    def test_fastapi_feedback_side_door_disabled_and_prod_secret_enforced(self) -> None:
+        import os
+        try:
+            from fastapi import HTTPException  # type: ignore
+            from ml_service.main import _check_internal_auth, feedback
+            from ml_service.schemas import FeedbackRequest
+        except ImportError:
+            self.skipTest("FastAPI not installed in minimal Python env")
+            return
+
+        req = FeedbackRequest(
+            module="partdna",
+            group_id="rfq-1",
+            supplier_id="sup-1",
+            outcome_status="positive",
+        )
+        with self.assertRaises(HTTPException) as ctx_fb:
+            feedback(req, x_ml_secret=None)
+        self.assertEqual(ctx_fb.exception.status_code, 403)
+
+        prev_env = os.environ.get("INDIQ_ENV")
+        prev_sec = os.environ.get("INDIQ_ML_INTERNAL_SECRET")
+        try:
+            os.environ["INDIQ_ENV"] = "production"
+            os.environ.pop("INDIQ_ML_INTERNAL_SECRET", None)
+            with self.assertRaises(HTTPException) as ctx_auth:
+                _check_internal_auth(None)
+            self.assertEqual(ctx_auth.exception.status_code, 503)
+
+            os.environ["INDIQ_ML_INTERNAL_SECRET"] = "super-strong-prod-secret-123456"
+            with self.assertRaises(HTTPException) as ctx_bad:
+                _check_internal_auth("wrong-secret")
+            self.assertEqual(ctx_bad.exception.status_code, 401)
+            _check_internal_auth("super-strong-prod-secret-123456")
+        finally:
+            if prev_env is None:
+                os.environ.pop("INDIQ_ENV", None)
+            else:
+                os.environ["INDIQ_ENV"] = prev_env
+            if prev_sec is not None:
+                os.environ["INDIQ_ML_INTERNAL_SECRET"] = prev_sec
+
 
 if __name__ == "__main__":
     unittest.main()
